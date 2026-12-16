@@ -47,9 +47,6 @@ dev = [
 Homepage = "http://github.com/fabiommendes/ox/"
 Documentation = "https://ox.readthedocs.io/en/latest/"
 
-[project.scripts]
-ox = "ox.cli:main"
-
 [tool.flit.module]
 name = "ox"
 
