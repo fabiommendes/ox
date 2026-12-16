@@ -1,7 +1,11 @@
 import operator as op
 from types import MappingProxyType
-from typing import Sequence, Mapping, Container
+from typing import Callable, Sequence, Mapping, Container, Iterable, TypeVar, overload
 
+__all__ = ["reduce_op_chain"]
+
+T = TypeVar("T")
+S = TypeVar("S")
 PYTHON_PRECEDENCE_RULES = MappingProxyType(
     {
         # Short circuit
@@ -60,15 +64,29 @@ PYTHON_PRECEDENCE_RULES = MappingProxyType(
 PYTHON_RIGHT_ASSOCIATIVE = frozenset({op.pow, "**"})
 NOT_GIVEN = object()
 
-__all__ = ["reduce_op_chain"]
+Sexpr = TypeVar("Sexpr", str[T, T | "Sexpr", T | "Sexpr"])
 
 
+@overload
 def reduce_op_chain(
-    chain: Sequence,
-    precedence: Mapping = None,
-    right_assoc: Container = None,
-    expr=lambda *args: args,
-):
+    chain: Sequence[T],
+    precedence: Mapping[T, int] = PYTHON_PRECEDENCE_RULES,
+    right_assoc: Container[T] = PYTHON_RIGHT_ASSOCIATIVE,
+) -> Sexpr:
+    ...
+
+
+@overload
+def reduce_op_chain(
+    chain: Sequence[T],
+    precedence: Mapping[T] = PYTHON_PRECEDENCE_RULES,
+    right_assoc: Container = PYTHON_RIGHT_ASSOCIATIVE,
+    expr=Callable[[T, T, T], S],
+) -> S:
+    ...
+
+
+def reduce_op_chain(chain, precedence=None, right_assoc=None, expr=lambda *args: args):
     """
     Reduce operator chain to a single expression.
 
@@ -86,7 +104,8 @@ def reduce_op_chain(
             is also not given.
         expr (callable):
             Function that construct outgoing expressions. Each node is constructed
-            by calling expr(op, lhs, rhs).
+            by calling expr(op, lhs, rhs). The default function produces triplets with
+            prefix notation.
 
     Examples:
         >>> reduce_op_chain([1, '*', 2, '+', 3])
@@ -121,36 +140,39 @@ def reduce_op_chain(
     return values[0]
 
 
+@overload
+def max_item(
+    seq: Iterable[T],
+    *,
+    key: Callable[[T], S] = None,
+) -> tuple[int, T]:
+    ...
+
+
+@overload
+def max_item(
+    seq: Iterable[T],
+    *,
+    key: Callable[[T], S] = None,
+    default: T,
+) -> tuple[int | None, T]:
+    ...
+
+
 def max_item(seq, *, key=None, default=NOT_GIVEN):
     """
     Return the pair of (position, value) for the maximum value of sequence.
+
+    If key is given, it is applied to sequence to determine ordering.
     """
 
-    stream = iter(seq)
-    if default is not NOT_GIVEN:
-        idx = None
-        best = default
-    else:
-        try:
-            idx = 0
-            best = next(stream)
-        except StopIteration:
-            raise ValueError("cannot find maximum value of empty sequence")
-
-    if key is None:
-        for i, x in enumerate(stream, 1):
-            if x > best or idx is None and x == best:
-                idx = i
-                best = x
-    else:
-        best_key = key(best)
-        for i, x in enumerate(stream, 1):
-            new_key = key(x)
-            if new_key > best_key or idx is None and new_key == best_key:
-                idx = i
-                best = x
-                best_key = new_key
-    return idx, best
+    key = key or (lambda x: x)
+    try:
+        return max(enumerate(seq), key=lambda x: key(x[1]))
+    except ValueError:
+        if default is NOT_GIVEN:
+            raise
+        return (None, default)
 
 
 def min_item(seq, *, key=None, default=NOT_GIVEN):

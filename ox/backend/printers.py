@@ -12,7 +12,7 @@ def infix_operator_node(op, paren=True):
             yield "("
         ctx.emit_expr(lhs, ctx)
         yield op
-        ctx.emit_expr(lhs, ctx)
+        ctx.emit_expr(rhs, ctx)
         if paren:
             yield ")"
 

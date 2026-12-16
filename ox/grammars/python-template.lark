@@ -15,14 +15,14 @@
         | decorators "class" NAME ["(" [args] ")"] ":" suite
         | ASYNC? "for" exprs "in" tests ":" suite ["else" ":" suite]
         | ASYNC? "with" with_item ("," with_item)*  ":" suite
-	    | decorators ASYNC? "def" NAME "(" parameters? ")" ["->" test] ":" suite
+	| decorators ASYNC? "def" NAME "(" parameters? ")" ["->" test] ":" suite
 
 ?suite  : simple
         | _NEWLINE _INDENT stmt+ _DEDENT
 
 ?simple : small (";" small)* [";"] _NEWLINE
 
-?small  : atom ":" test                      -> type_decl
+?small  : atom ":" test                              -> type_decl
 		| test INPLACE expr                  -> inplace
 		| test [":" test] "=" expr           -> assign
 		| star_tests "=" expr ("=" expr)+    -> multi_assign

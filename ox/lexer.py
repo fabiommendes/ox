@@ -1,15 +1,17 @@
 import re
+from typing import Callable, Any, Iterator, Pattern, Iterable
 
-import sidekick as sk
 from lark import Lark, Token, Visitor, UnexpectedToken
-from typing import Callable, Any
 
 from .grammar import load_grammar
 
+__all__ = ["Lexer", "lexer", "tokenize"]
+
 LARK_GRAMMAR = load_grammar("lark")
-TOKEN, = [x for x in LARK_GRAMMAR.terminals if x.name == "TOKEN"]
+(TOKEN,) = [x for x in LARK_GRAMMAR.terminals if x.name == "TOKEN"]
 TOKEN = TOKEN.pattern.to_regexp()
 TOKEN_EXT = re.compile(r"(?P<skip>_)?(?P<name>" + TOKEN + r"?)(?P<priority>_\d+_)?")
+Decl = Pattern | str
 
 
 class Lexer:
@@ -21,25 +23,40 @@ class Lexer:
     lexer_callbacks: dict
 
     def __init__(self, lex_func):
-        self._func = lex_func
+        self._lex_function = lex_func
 
-    def __call__(self, src, fn=None):
-        tks = self._func(src)
-        return list(tks) if fn else tks
+    def __call__(self, src: str) -> Iterator[Token]:
+        return self._lex_function(src)
 
 
-def lexer(grammar=None, *args, ignore=None, **kwargs) -> Lexer:
+def lexer(
+    grammar: str | None = None,
+    /,
+    extra=Iterable[tuple[str, Decl]],
+    *,
+    ignore: Iterable[Decl] = (),
+    **kwargs: dict[str, Decl],
+) -> Lexer:
     """
     Create a lexer function from token declarations.
+
+    >>> lex = lexer(
+    ...     NUMBER={r'\d+(\.\d*)?': float},
+    ...     NAME=r'[a-z]+',
+    ...     PLUS=r'[+-]',
+    ...     MUL=r'[*\/]',
+    ...     WS=r'\s+',
+    ...     ignore=['WS'],
+    ... )
+    >>> lex("1 + 2"))
+    iter(["1", "+", "2"])
     """
 
     # Validate input
     functions = {k.upper(): v for k, v in kwargs.items() if k.islower()}
     rules = {k: v for k, v in kwargs.items() if k.isupper()}
     bad = {k for k in kwargs if k not in rules and not k.islower()}
-    if args:
-        extra, = args
-        rules.update(rules)
+    rules.update(extra)
     if any(bad):
         raise TypeError(f"invalid arguments: {bad}")
     if grammar and rules:
@@ -54,11 +71,11 @@ def lexer(grammar=None, *args, ignore=None, **kwargs) -> Lexer:
         return lexer_from_grammar(grammar, functions)
     else:
         lex_rules = [Lex.from_arg(k, v, ignore).check_valid() for k, v in rules.items()]
-        grammar = [rule.encode_lark() for rule in lex_rules]
+        rule_definitions = [rule.encode_lark() for rule in lex_rules]
         ignore = [rule.name for rule in lex_rules if rule.ignore]
         if ignore:
             ignore_declaration = "\n".join(f"%ignore {name}" for name in ignore)
-            grammar.append(f"\n{ignore_declaration}")
+            rule_definitions.append(f"\n{ignore_declaration}")
         grammar_source = "\n".join(grammar)
         tokens = [lex.name for lex in lex_rules]
 
@@ -68,9 +85,9 @@ def lexer(grammar=None, *args, ignore=None, **kwargs) -> Lexer:
         return lexer_from_grammar(grammar_source, functions, token_names=tokens)
 
 
-def tokenize(expr, **kwargs):
+def tokenize(expr, *args, **kwargs):
     """
-    Tokenize expression using the given list of rules.
+    Tokenize expression using given rules.
 
     If you want to run the lexer more than once, it is probably better to
     call lexer() prior passing the input expression.
@@ -78,10 +95,12 @@ def tokenize(expr, **kwargs):
     Args:
         expr (str):
             The input string.
-        which:
-            Select the lexer strategy.
+
+    Example:
+        >>> tokenize("foo bar", NAME=r"[a-z]+", ignore=[r"\s"])
+        ["foo", "bar"]
     """
-    return list(lexer(**kwargs)(expr))
+    return list(lexer(*args, **kwargs)(expr))
 
 
 #
@@ -191,9 +210,7 @@ def lexer_from_grammar(grammar: str, functions, token_names=None) -> Lexer:
     token_names = " | ".join(token_names)
     full_grammar = "start : tk*\ntk : {}\n\n{}".format(token_names, grammar)
 
-    def lex(src):
-        return lex_function(src)
-
+    lex = Lexer(lex_function)
     callbacks = {name: token_callback(fn) for name, fn in functions.items()}
     try:
         lark = Lark(full_grammar, parser="lalr", lexer_callbacks=callbacks)
@@ -205,7 +222,7 @@ def lexer_from_grammar(grammar: str, functions, token_names=None) -> Lexer:
     lex_function = lark.lex
     lex.grammar = grammar
     lex.lexer_callbacks = callbacks
-    return sk.fn(lex)
+    return lex
 
 
 def get_tokens(grammar):

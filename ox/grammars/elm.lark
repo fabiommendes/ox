@@ -1,0 +1,212 @@
+// ELM SYNTAX (https://elm-lang.org/docs/syntax#comments)
+start         : module 
+
+
+// MODULE AND DEFINITIONS
+//      A valid .elm file.
+module        : mod_intro [ comment ] imports definitions 
+
+comment       : COMMENT_ML
+
+definition    : type_def
+              | type_alias
+              | value_def
+definitions   : definition*
+
+
+// MODULE INTRODUCTION
+//      module Foo exposing (bar)
+mod_intro     : "module" mod_name exposing _NL
+
+mod_name      : UPPER_NAME ("." UPPER_NAME)*
+
+exposing      : "exposing" "(" exposed ("," exposed)* ")"
+              | "exposing" _PAREN_DOTS                        -> exposing_all
+
+?exposed      : UPPER_NAME _PAREN_DOTS   -> all_variants
+              | UPPER_NAME
+              | LOWER_NAME
+
+
+// IMPORTS
+//      import Foo exposing (bar)
+import        : "import" mod_name mod_alias [ exposing ] _NL
+imports       : [ import ( import )* ]
+
+mod_alias     : [ "as" UPPER_NAME ]
+
+
+// TYPE DECLARATIONS
+//      import Foo exposing (bar)
+type_def      : "type" type_name "=" variants _NL
+
+type_name     : UPPER_NAME type_vars
+type_vars     : LOWER_NAME*
+
+variant       : UPPER_NAME            -> enum
+              | UPPER_NAME types
+variants      : variant ("|" variant)*
+
+
+// TYPE ALIASES
+//      type alias Foo = <some type>
+type_alias    : "type" "alias" type_name "=" type _NL
+
+ 
+// TYPE EXPRESSIONS
+//      type Foo = Variants 
+?type         : type_term ( "->" type_term)+   -> type_fn
+              | type_term
+?type_term    : mod_name types                 -> type_constructor
+              | type_atom 
+types         : type+
+?type_atom    : "(" ")"                        -> unit_type
+              | LOWER_NAME                     -> type_var
+              | mod_name                       -> type_name
+              | "(" type ")"
+              | "(" type ( "," type )+ ")"     -> type_tuple
+              | "{" tpairs "}"  -> type_record
+              | "{" LOWER_NAME "|" tpairs "}"  -> type_ext_record
+
+tpair         : LOWER_NAME "=" type
+tpairs        : tpair ( "," tpair )*
+
+
+// VALUE DEFINITIONS
+//      f x = expr 
+?value_def    : LOWER_NAME ":" type _NL assign          -> typed_assign
+              | assign 
+assign        : LOWER_NAME "=" expr _NL                 -> cte_def
+              | LOWER_NAME fargs "=" expr _NL           -> function_def
+
+// PATTERNS
+//
+// Some patterns are only allowed inside case expressions.
+// We match the general case and check validity later
+// when constructing the AST.
+?pattern      : pattern_atom
+              | UPPER_NAME fargs                        -> variant
+              | UPPER_NAME fargs "as" LOWER_NAME        -> variant_alias
+              | pattern_atom ( "::" pattern_atom )+     -> list
+?pattern_atom : literal
+              | "[" "]"                                 -> empty_list
+              | mod_name                                
+              | LOWER_NAME                              -> name
+              | "_"                                     -> placeholder
+              | "(" pattern ")"                         
+              | "(" pattern "as" LOWER_NAME ")"         -> alias
+              | "(" pattern ( "," pattern )+ ")"        -> tuple
+              | "{" pattern ( "," pattern )* "}"        -> record
+fargs         : pattern_atom+
+
+
+// EXPRESSION, BASE CASES
+?expr         : if_expr
+              | lambda_expr
+              | case_expr
+              | let_expr 
+
+
+// SPECIAL EXPRESSIONS
+if_expr       : "if" let_expr "then" expr "else" expr
+lambda_expr   : "\\" fargs "->" expr
+
+?let_expr     : "let" let_defs "in" expr
+              | simple_expr
+let_defs      : value_def [ ( _NL value_def )+ ]
+
+case_expr     : "case" simple_expr "of" branches
+branch        : pattern "->" expr
+branches      : branch [ (_NL branch)+ ]
+
+
+// OPERATORS (see https://faq.elm-community.org/operators.html)
+?simple_expr  : or_expr ( "|>" or_expr )+  -> rpipe
+              | or_expr ( "<|" or_expr )+  -> lpipe
+              | or_expr
+   
+?or_expr      : and_expr ( "||" and_expr )*
+?and_expr     : comparison ( "&&" comparison )*
+
+?comparison   : concat "==" concat  -> eq
+              | concat "/=" concat  -> ne
+              | concat ">"  concat  -> gt
+              | concat ">=" concat  -> ge
+              | concat "<"  concat  -> lt
+              | concat "<=" concat  -> le
+              | concat
+
+?concat       : sum "++" concat  -> concat
+              | sum "::" concat  -> cons
+              | sum
+
+?sum          : sum "+" term    -> add
+              | sum "-" term    -> sub
+              | term
+
+?term         : term "*"  pow   -> mul
+              | term "/"  pow   -> div
+              | term "//" pow   -> floordiv
+              | term "%"  pow   -> mod
+              | pow
+
+?pow          : fcall "^" pow
+              | fcall
+
+?fcall        : atom
+              | atom callargs
+callargs      : atom+
+
+?atom         : "(" expr ")"
+              | QUAL_NAME             -> name
+              | DOT_NAME              -> field
+              | atom "." LOWER_NAME   -> attr
+              | literal 
+              | tuple
+              | list
+              | record
+        
+?literal      : FLOAT           -> float
+              | INT             -> int 
+              | STRING          -> string
+              | STRING_ML       -> string_ml
+              | "(" ")"         -> unit
+ 
+tuple         : "(" expr ("," expr)+ ")"
+list          : "[" [expr ("," expr)*] "]"
+
+?record       : "{" pairs "}"                 -> record 
+              | "{" LOWER_NAME "|" pairs "}"  -> record_update
+
+pair          : LOWER_NAME "=" expr
+pairs         : pair ("," pair)*
+
+
+// TERMINALS
+%declare _INDENT _DEDENT
+LOWER_NAME.1       : /[a-z][a-zA-Z_0-9]*/
+UPPER_NAME.1       : /[A-Z][a-zA-Z_0-9]*/
+QUAL_NAME.2        : UPPER_NAME ("." UPPER_NAME)* [ "." LOWER_NAME ] | LOWER_NAME
+OP_NAME            : "(" OP ")"
+OP                 : "+" | "-" | "*" | "/" | "//" | "%" | "^" | "==" | "/=" | "<=" | ">=" | "<" | ">" | "++" | "::" | "||" | "&&" | "<|" | "|>"
+DOT_NAME.1         : "." LOWER_NAME
+FLOAT.2            : INT "." /\d+/
+INT.1              : /\d+/
+STRING.1           : /"[^\n"]*"/
+STRING_ML.1        : /"""([^"]|""?(!>"))*"""/
+COMMENT_FRAGMENT.0 : /([^-]|-[^}])+/m
+IDENT.1            : /^\s+/
+COMMENT.1          : /--[^\n]*/
+COMMENT_ML         : "{-" COMMENT_FRAGMENT* "-}"
+_PAREN_DOTS.1      : "(" /\s*/ ".." /\s*/ ")" 
+_OPEN_COMMENT      : "{-"
+_CLOSE_COMMENT     : "-}"
+_NL.2              : /(\r?\n[\t ]*)+/
+_WS.1              : /\s+/
+// _INDENT            : " +"
+// _DEDENT            : " +"
+
+%import common.WS_INLINE
+%ignore _WS
+%ignore COMMENT
+%ignore COMMENT_ML

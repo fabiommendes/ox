@@ -1,7 +1,5 @@
 from inspect import Parameter
 
-from .nodes_expr import Expr, Name, Lambda, expr
-
 __all__ = ["e", "fn", "λ", "signature"]
 
 

@@ -1,3 +1,4 @@
+from typing import Optional
 from sidekick import Maybe
 from sidekick import SExpr, Node as NodeBase, Leaf as LeafBase
 from sidekick.tree.node_base import NodeOrLeaf
@@ -8,6 +9,12 @@ from .meta_attr import Meta
 from .print_context import PrintContext
 from .token import Token
 from .utils import wrap_tokens, from_template
+
+
+class Meta:
+    abstract: bool = True
+    root: bool = True
+    print_context_class: type[PrintContext] = PrintContext
 
 
 class Tree(SExpr):
@@ -33,14 +40,16 @@ class AST(HasMetaMixin, NodeOrLeaf, metaclass=ASTMeta):
     __annotations__ = {}
 
     # Attributes
-    precedence_level = 0
-    assumptions = None
-    execution_context = None
+    precedence_level: int = 0
+    syntatic_context: Optional[str] = None
+    syntatic_context_children: str | dict[str, str | None] | None = None
+    execution_context: Optional[str] = None
+    meta = None
 
     # Queries
-    is_stmt = False
-    is_expr = False
-    has_static_value = False
+    is_stmt: bool = False
+    is_expr: bool = False
+    has_static_value: bool = False
 
     class Meta:
         abstract = True

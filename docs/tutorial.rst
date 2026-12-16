@@ -12,7 +12,8 @@ educational experiment and is called Cremilda. The original version was very min
 but we decided to extend it for the purpose of this tutorial. Although the main
 goal of Cremilda is to exercise Ox and be the ideal subject for this tutorial, it is
 actually an usable programming language that can be installed from pip and used in your
-Python projects alongside with your Python code.
+Python projects alongside with Python code. It is even possible to import Cremilda modules
+from Python.
 
 Cremilda is a dynamic functional language that borrows some of Python semantics
 (like the data types, operators, etc) and behaves very differently from Python
