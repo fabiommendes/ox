@@ -43,8 +43,7 @@ class ASTMeta(type):
         cls.tag = tag_descriptor(cls)
         cls._meta_finalize()
         log.info(
-            f"Class created: {cls._meta.fullname}, root: "
-            f"{cls._meta.root_meta.fullname}"
+            f"Class created: {cls._meta.fullname}, root: {cls._meta.root_meta.fullname}"
         )
 
     def _make_init_method(cls):

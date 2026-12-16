@@ -67,7 +67,7 @@ def parser(*args, **kwargs) -> Parser:
     options = extract_lark_options(kwargs)
     options.setdefault("parser", "lalr")
     lexer: Lexer = arg
-    rules, = args or (kwargs,)
+    (rules,) = args or (kwargs,)
     rule_map = {}
     grammar = "\n".join(["".join(grammar_rules(rules, rule_map)), lexer.grammar])
 

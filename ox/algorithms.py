@@ -81,8 +81,7 @@ def reduce_op_chain(
     chain: Sequence[T],
     precedence: Mapping[T, int] = PYTHON_PRECEDENCE_RULES,
     right_assoc: Container[T] = PYTHON_RIGHT_ASSOCIATIVE,
-) -> Sexpr[T]:
-    ...
+) -> Sexpr[T]: ...
 
 
 @overload
@@ -91,8 +90,7 @@ def reduce_op_chain(
     precedence: Mapping[T, int] = PYTHON_PRECEDENCE_RULES,
     right_assoc: Container = PYTHON_RIGHT_ASSOCIATIVE,
     expr: Callable[[Any, T, T], S] = ...,
-) -> S:
-    ...
+) -> S: ...
 
 
 def reduce_op_chain(chain, precedence=None, right_assoc=None, expr=lambda *args: args):
@@ -154,8 +152,7 @@ def max_item(
     seq: Iterable[T],
     *,
     key: Callable[[T], S] = None,
-) -> tuple[int, T]:
-    ...
+) -> tuple[int, T]: ...
 
 
 @overload
@@ -164,8 +161,7 @@ def max_item(
     *,
     key: Callable[[T], S] = None,
     default: T,
-) -> tuple[int | None, T]:
-    ...
+) -> tuple[int | None, T]: ...
 
 
 def max_item(seq, *, key=None, default=NOT_GIVEN):

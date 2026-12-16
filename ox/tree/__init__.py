@@ -6,6 +6,7 @@ package by c0fec0de, adapted from the ``sidekick.tree`` module.
 
 anytree is distributed under the Apache License 2.0, see LICENSE-anytree.
 """
+
 from .base import NodeOrLeaf
 from .children import Children
 from .nodes import Leaf, Node, TreeError

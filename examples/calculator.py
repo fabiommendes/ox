@@ -16,20 +16,20 @@ import ox
 #
 # CONSTANTS AND HELPERS
 #
-binop = (lambda x, op, y: (op.value, x, y))
-operations = {'+': op.add, '-': op.sub, '*': op.mul, '/': op.truediv, '^': op.pow}
+binop = lambda x, op, y: (op.value, x, y)
+operations = {"+": op.add, "-": op.sub, "*": op.mul, "/": op.truediv, "^": op.pow}
 
 #
 # LEXER
 #
 lexer = ox.lexer(
-    NUMBER={r'\d+(\.\d*)?': float},
-    NAME=r'[a-z]+',
-    PLUS=r'[+-]',
-    MUL=r'[*\/]',
-    OP=r'[()^=]',
-    WS=r'\s+',
-    ignore=['WS'],
+    NUMBER={r"\d+(\.\d*)?": float},
+    NAME=r"[a-z]+",
+    PLUS=r"[+-]",
+    MUL=r"[*\/]",
+    OP=r"[()^=]",
+    WS=r"\s+",
+    ignore=["WS"],
 )
 
 #
@@ -37,28 +37,26 @@ lexer = ox.lexer(
 #
 parser = ox.parser(
     lexer,
-    start={
-        'expr | assign': None
-    },
+    start={"expr | assign": None},
     assign={
         'NAME "=" expr': lambda lhs, rhs: {lhs.value: rhs},
     },
     expr={
-        'expr PLUS term': binop,
-        'term': None,
+        "expr PLUS term": binop,
+        "term": None,
     },
     term={
-        'term MUL pow': binop,
-        'pow': None,
+        "term MUL pow": binop,
+        "pow": None,
     },
     pow={
-        r'atom /\^/ pow': binop,
-        r'atom': None,
+        r"atom /\^/ pow": binop,
+        r"atom": None,
     },
     atom={
-        'NUMBER | NAME': lambda x: x.value,
+        "NUMBER | NAME": lambda x: x.value,
         '"(" expr ")"': None,
-    }
+    },
 )
 
 
@@ -104,9 +102,9 @@ def eval_loop(**env):
     Calculator interactive mainloop.
     """
     while True:
-        expr = input('> ')
+        expr = input("> ")
         if not expr:
-            if input('quit? [y/N] ').lower() == 'y':
+            if input("quit? [y/N] ").lower() == "y":
                 break
             else:
                 continue
@@ -114,6 +112,6 @@ def eval_loop(**env):
         print(eval_ast(ast, env))
 
 
-if __name__ == '__main__':
-    print('Starting Ox calculator')
+if __name__ == "__main__":
+    print("Starting Ox calculator")
     eval_loop()
