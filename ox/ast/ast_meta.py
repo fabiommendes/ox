@@ -1,4 +1,9 @@
-import sys
+from annotationlib import (
+    Format,
+    call_annotate_function,
+    get_annotate_from_class_namespace,
+    get_annotations,
+)
 from types import SimpleNamespace
 from typing import Type
 
@@ -62,18 +67,13 @@ def namespace_annotations(ns) -> dict | None:
     Return the annotations declared in a class namespace, or None if there are
     none.
 
-    Python 3.14 (PEP 649) does not store ``__annotations__`` in the namespace of
-    a class under construction. It stores a function that computes them lazily.
-    Names that cannot be resolved yet are kept as forward references, which
-    are never AST types.
+    A class under construction stores a function that computes its annotations
+    (PEP 649). Names that cannot be resolved yet are kept as forward references,
+    which are never AST types.
     """
-    annotations = ns.get("__annotations__", None)
-    if annotations is not None or sys.version_info < (3, 14):
-        return annotations
-
-    from annotationlib import Format, call_annotate_function
-
-    annotate = ns.get("__annotate_func__", None) or ns.get("__annotate__", None)
+    if "__annotations__" in ns:
+        return ns["__annotations__"]
+    annotate = get_annotate_from_class_namespace(ns)
     if annotate is None:
         return None
     return call_annotate_function(annotate, Format.FORWARDREF)
@@ -84,14 +84,9 @@ def class_annotations(cls) -> dict | None:
     Return the annotations declared in the body of an existing class, or None
     if it declares none. Annotations of base classes are not included.
     """
-    ns = cls.__dict__
-    annotations = ns.get("__annotations__", None)
-    if annotations is None and sys.version_info >= (3, 14):
-        if "__annotate_func__" in ns or "__annotations_cache__" in ns:
-            from annotationlib import Format, get_annotations
-
-            return get_annotations(cls, format=Format.FORWARDREF)
-    return annotations
+    if "__annotations__" in cls.__dict__:
+        return cls.__dict__["__annotations__"]
+    return get_annotations(cls, format=Format.FORWARDREF) or None
 
 
 def set_class_slots(bases, ns):

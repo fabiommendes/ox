@@ -79,7 +79,7 @@ Ox can be installed using pip::
 
     $ python3 -m pip install ox-parser --user
 
-It only works on Python 3.12+.
+It only works on Python 3.14+.
 
 
 Usage
