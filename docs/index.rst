@@ -7,14 +7,13 @@ Welcome to Ox's documentation!
 .. toctree::
    :maxdepth: 2
 
-   Overview <overview.rst>
-   Installation instructions <install.rst>
-   Lexer <lexer.rst>
-   Parser <parser.rst>
-   Regex Module <regex.rst>
-   API documentation <apidoc.rst>
-   Frequently asked questions <faq.rst>
-   License <license.rst>
+   Overview <overview>
+   Installation instructions <install>
+   Tutorial <tutorial>
+   Abstract syntax trees <ast>
+   Example: Brainfuck compiler <brainfuck>
+   API documentation <apidoc>
+   License <license>
 
 Indices and tables
 ==================
