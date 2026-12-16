@@ -1,0 +1,81 @@
+// Module
+start : [export] import* typedef* operator* def*  -> module
+
+
+// Exports
+export : "export" ";"
+
+
+// Imports
+import      : "import" "(" import_name* ")" "from" STRING ";"
+import_name : NAME
+            | NAME "as" NAME   -> import_name_alias
+
+// Type definitions
+typedef    : "type" TYPENAME "=" type_cases ";"
+type_cases : type_case ("|" type_case)*
+type_case  : TYPENAME [TYPENAME]
+
+
+// Operators
+operator : "operator" ";"
+
+
+// Regular definitions
+def  : NAME "=" expr ";"                -> declaration
+     | NAME "(" [args] ")" "=" expr ";" -> fundef
+defargs : NAME ("," NAME)*
+
+
+// Expressions
+?expr : let | cases | elem
+
+let     : "let" bind "in" (cases | elem)
+bind    : (NAME "=" cases ";")+
+
+cases   : "case" value "of" case+
+case    : TYPENAME value ":" expr ";"
+
+?elem   : "if" term "then" term "else" elem  -> ifdef
+		| term
+
+?term   : "fn" defargs "=>" expr             -> fn
+	    | TYPENAME value                     -> constructor
+	    | value (OP value)+                  -> opchain
+		| value
+
+?value  : INT                                -> int
+	    | FLOAT                              -> float
+        | atom
+
+?atom   : "(" expr ")"
+	    | NAME "(" args ")"                   -> fcall
+	    | atom "." NAME                      -> getattr
+	   	| STRING                             -> str
+	   	| TYPENAME                           -> enum
+	   	| NAME                               -> name
+  		| "(" (OP|"not") term ")"            -> unary
+	   	| "true"                             -> true
+	   	| "false"                            -> false
+//	   	| "[" [args ","?] "]"                -> list
+//	   	| "(" [args ","?] ")"                -> tuple
+//	   	| "{" [pairs ","?] "}"               -> record
+
+args    : elem ("," elem)*
+pairs   : pair ("," pair)*
+pair    : NAME ":" elem
+
+
+//  Lexer
+STRING   : /"([^\n"](\\")?)*"/
+INT      : /\d+/
+FLOAT    : /\d+(\.\d+)?([eE][+-]?\d+)?/
+NAME     : /[a-z][a-z0-9_]*/
+TYPENAME : /[A-Z][a-zA-Z0-9]*/
+OP       : /[.=:][-+*\/<>?@&$^~%=:]+|[-+*\/<>?@&$^~%][-+*\/<>?@&$^~%=:]*/
+
+_COMMENT: /\#[^\n]*/
+_WS: /\s+/
+
+%ignore _COMMENT
+%ignore _WS
