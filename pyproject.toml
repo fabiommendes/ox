@@ -35,6 +35,7 @@ test = [
 ]
 doc = [
     "sphinx",
+    "sphinx_rtd_theme",
 ]
 dev = [
     "ox-parser[test]",
@@ -64,11 +65,8 @@ target-version = "py314"
 extend-exclude = [
     "old",
     "docs/conf.py",
-    # Work in progress, not linted yet: see the lint errors in these files.
-    "ox/backend",
+    # Experiment on hold
     "ox/target/elm",
-    "ox/target/python/ast_compiler.py",
-    "ox/target/python/template_compiler.py",
 ]
 
 [tool.ruff.lint]

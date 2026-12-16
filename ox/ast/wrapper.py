@@ -214,6 +214,13 @@ class Wrapper(metaclass=WrapperMeta):
     def __init__(self, obj):
         self.__ref = obj
 
+    def __ox_node__(self):
+        """
+        Return the wrapped node. Subclasses can override it to create the node
+        on demand.
+        """
+        return self.__ref
+
     def __init_subclass__(cls, **kwargs):
         super().__init_subclass__()
 
@@ -291,7 +298,7 @@ def unwrap(obj: Wrapper):
     Non-wrapped objects are returned as-is, making this function idempotent.
     """
     if isinstance(obj, Wrapper):
-        wrapped = obj._Wrapper__ref
+        wrapped = type(obj).__ox_node__(obj)
         if isinstance(wrapped, NodeOrLeaf) and wrapped.parent is None:
             return wrapped.copy()
         return wrapped
@@ -306,7 +313,7 @@ def unwrap_nested(obj: Wrapper):
     """
     fn = unwrap_nested
     if isinstance(obj, Wrapper):
-        wrapped = obj._Wrapper__ref
+        wrapped = type(obj).__ox_node__(obj)
         if isinstance(wrapped, NodeOrLeaf) and wrapped.parent is None:
             return wrapped.copy()
         return wrapped

@@ -37,33 +37,17 @@ class PyMagic:
         return wrap(S(*args, **kwargs))
 
     def __getattr__(self, item):
+        # inspect.unwrap() would follow this attribute forever
+        if item == "__wrapped__":
+            raise AttributeError(item)
         return wrap(Name(item))
-
-    def parse(self, source, /, **values):
-        """
-        Parse Python source into a wrapped node. ``py[source]`` is the same
-        without values.
-
-        The node is an expression, a statement or, for many statements, a Block.
-        Each ``$name`` placeholder takes the value of the keyword argument
-        ``name``: a node, a wrapped node or a plain value. Where the code needs
-        a name (after a dot, the name of a function or a parameter, an
-        assignment target) a str is a name. See ox.target.python.parser.
-
-        Note that ``py.parse`` is a method: use ``py['parse']`` for a name.
-
-        Examples:
-            >>> py.parse('$x = $y + 1', x='z', y=py.w)
-            py['z = w + 1']
-        """
-        return wrap(_parse(source, **{k: unwrap_nested(v) for k, v in values.items()}))
 
     def __getitem__(self, item):
         if isinstance(item, str):
             if is_python_name(item):
                 return wrap(Name(item))
             else:
-                return self.parse(item)
+                return self(item, parse=True)
         cls = type(item).__name__
         raise TypeError(f"invalid index type: {cls}")
 

@@ -680,9 +680,9 @@ class TestPy:
         assert repr(py["f"](py["a, b"])) == "py['f((a, b))']"
 
     def test_parse_method_with_values(self):
-        node = py.parse("$x = $y + 1", x="z", y=py.w)
+        node = py("$x = $y + 1", parse=True, x="z", y=py.w)
         assert repr(node) == "py['z = w + 1']"
-        assert repr(py.parse("a.$b", b="c")) == "py['a.c']"
+        assert repr(py("a.$b", parse=True, b="c")) == "py['a.c']"
 
     def test_getitem_without_placeholders_takes_no_values(self):
         with pytest.raises(TemplateError, match="missing"):
@@ -752,9 +752,6 @@ def test_nodes_of_a_parsed_tree_have_consistent_parents():
     assert_consistent_parents(parse_block("x = 1\nif x:\n    y = [$a, $a]", a=py.x * 2))
 
 
-@pytest.mark.xfail(
-    strict=True, reason="Node.copy() in ox/ast/ast_base.py does not set the parents"
-)
 def test_copy_sets_the_parent_of_the_children():
     assert_consistent_parents(parse("a + b * f(c)").copy())
 

@@ -171,6 +171,8 @@ class Node(AST, NodeBase):
             new._tag = self._tag
         for attr in meta.children_fields:
             setattr(new, attr, recur(getattr(self, attr)))
+        for child in new._children:
+            child._parent = new
         return new
 
     def copy(self):

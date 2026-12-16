@@ -210,7 +210,7 @@ while tape[ptr]:
     ptr -= 1
 <BLANKLINE>
 
-# TODO: discuss!
+.. TODO: discuss!
 
 Finally, the ``program()`` function wraps it all: it creates the necessary
 import statements, the code to initialize the tape and appends the instructions
@@ -251,13 +251,7 @@ if __name__ == '__main__':
 Parsing
 -------
 
-With this, we can build our parser:
-
-.. code-block:: python
-
-    ...
-
-After putting all this together, we feed our simple example to the parser:
+Now we feed our simple example to the ``parse`` function defined above:
 
 >>> print(parse('++>+<[->+<]> 2 plus 1 is 3').source())
 tape[ptr] = (tape[ptr] + 2) % 256
@@ -274,7 +268,7 @@ ptr += 1
 That looks nice :)
 
 In order to really test our parser, we can feed a complicated Brainfuck code
-such as the Rot13 encoder from the Wikipedia example:
+such as the Rot13 encoder from the Wikipedia_ example::
 
     -,+[                         Read first character and start outer character reading loop
         -[                       Skip forward if character is 0

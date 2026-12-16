@@ -199,9 +199,7 @@ class Builder(Wrapper):
         """
         return self.node().source()
 
-    # The wrapper machinery (unwrap) reads the node from this attribute.
-    @property
-    def _Wrapper__ref(self):
+    def __ox_node__(self):
         return self.node()
 
     def __repr__(self):

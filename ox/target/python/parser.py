@@ -445,27 +445,13 @@ def _invalid_target(node, verb, inside=False):
 # ==============================================================================
 
 
-def _relink(node):
-    """
-    Set the parent of each descendant of a node. Node.copy() leaves the
-    children of the copy without it.
-    """
-    stack = [node]
-    while stack:
-        parent = stack.pop()
-        for child in getattr(parent, "children", ()):
-            child._parent = parent
-            stack.append(child)
-    return node
-
-
 def _fresh(value):
     """
     A copy of a template value that can be placed in a new tree.
     """
     value = unwrap(value)
     if isinstance(value, _tree.NodeOrLeaf):
-        return _relink(value.copy())
+        return value.copy()
     if isinstance(value, list):
         return [_fresh(x) for x in value]
     if isinstance(value, tuple):

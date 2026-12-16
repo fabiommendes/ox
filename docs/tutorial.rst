@@ -21,7 +21,7 @@ in other areas (e.g., no exceptions). This force us to implement some non-trivia
 translations. The snippets bellow show Cremilda's syntax in some common
 programming examples:
 
-.. code-block:: cremilda
+.. code-block:: text
 
     # Factorial function
     fat(n) =
@@ -298,6 +298,40 @@ BinOp(Op.ADD, Name('x'), Atom(1))
 py['f(x, 2 * y)']
 >>> py('return', py.x + 1)
 py['return x + 1']
+
+
+Parsing and templates
+---------------------
+
+``py[source]`` parses Python source code. The result is an expression, a
+statement or, for several statements, a block:
+
+>>> py['x + 1']
+py['x + 1']
+>>> unwrap(py['x + 1']) == unwrap(py.x + 1)
+True
+>>> py['y = x + 1']
+py['y = x + 1']
+
+A ``$name`` in the source is a placeholder. Use ``parse=True`` to give its value
+as a keyword argument, which can be a node, a wrapped node or a plain value:
+
+>>> py('$x = $y + 1', parse=True, x='z', y=py.w)
+py['z = w + 1']
+
+Where the code needs a name (after a dot, the name of a function or of a
+parameter, an assignment target, an import) a string is a name. Anywhere else
+it is a string literal. Missing and unused values raise ``TemplateError`` and
+invalid code raises ``SyntaxError`` with its line and column:
+
+>>> py['1 = x']
+Traceback (most recent call last):
+    ...
+SyntaxError: cannot assign to literal
+
+The function ``parse`` does the same, but returns the node without the wrapper.
+Use ``parse_expr``, ``parse_stmt`` and ``parse_block`` to require a specific kind
+of result. All of them are in ``ox.target.python``.
 
 
 The fluent API

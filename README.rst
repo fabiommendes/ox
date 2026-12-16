@@ -9,10 +9,10 @@
 .. image:: https://img.shields.io/pypi/v/ox-parser
    :alt: PyPI
 
-Ox is simple "compiler of compilers" framework based on the excellent Lark
+Ox is simple "compiler of compilers" framework based on the excellent Lark_
 library.
 
-.. _Lark:: http://github.com/lark-parser/lark
+.. _Lark: https://github.com/lark-parser/lark
 
 
 Why Ox?
