@@ -64,6 +64,9 @@ class MatchValue(Pattern):
 
     value: Expr
 
+    class Meta:
+        sexpr_signature = ("expr",)
+
     def __init__(self, value, **kwargs):
         super().__init__(to_expr(value), **kwargs)
 
@@ -86,6 +89,20 @@ class MatchAs(Pattern):
     pattern: Expr
     name: Expr
 
+    class Meta:
+        sexpr_signature = ("pattern?", "name?")
+
+    def _sexpr_args(self):
+        args = [self.pattern.to_sexpr()] if self.pattern else []
+        if self.name:
+            args.append(self.name.value)
+        return args
+
+    @classmethod
+    def _sexpr_signature_for(cls, head, nargs):
+        # A capture is only the name
+        return {0: (), 1: ("name",)}.get(nargs, ("pattern", "name")), {}
+
     def __init__(self, pattern=None, name=None, **kwargs):
         name = _name_or_void(name)
         pattern = Void() if pattern is None else to_pattern(pattern)
@@ -95,7 +112,13 @@ class MatchAs(Pattern):
 
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
-        return {"pattern as": cls}
+        def match_as(*args):
+            # A single name is a capture
+            if len(args) == 1:
+                return cls(None, args[0])
+            return cls(*args)
+
+        return {"pattern as": match_as}
 
     def tokens(self, ctx):
         if self.pattern:
@@ -128,6 +151,13 @@ class MatchOr(Pattern):
 
     patterns: Tree
 
+    class Meta:
+        sexpr_signature = ("pattern+",)
+
+    @classmethod
+    def _sexpr_signature_for(cls, head, nargs):
+        return ("pattern", "pattern", "pattern*"), {}
+
     def __init__(self, patterns, **kwargs):
         patterns = _patterns("patterns", patterns)
         if len(patterns.children) < 2:
@@ -153,6 +183,9 @@ class MatchSequence(Pattern):
 
     patterns: Tree
 
+    class Meta:
+        sexpr_signature = ("pattern*",)
+
     def __init__(self, patterns, **kwargs):
         super().__init__(_patterns("patterns", patterns), **kwargs)
 
@@ -175,6 +208,9 @@ class MatchStar(Pattern):
     """
 
     name: Expr
+
+    class Meta:
+        sexpr_signature = ("name?",)
 
     def __init__(self, name=None, **kwargs):
         super().__init__(_name_or_void(name), **kwargs)
@@ -200,6 +236,14 @@ class MatchMapping(Pattern):
     keys: Tree
     patterns: Tree
     rest: Expr
+
+    class Meta:
+        sexpr_signature = ("mapitem*",)
+        sexpr_options = {"rest": "name"}
+
+    def _sexpr_args(self):
+        pairs = zip(self.keys.children, self.patterns.children)
+        return [[key.to_sexpr(), pattern.to_sexpr()] for key, pattern in pairs]
 
     def __init__(self, keys, patterns, rest=None, **kwargs):
         keys = Tree("keys", [to_expr(k) for k in keys])
@@ -241,6 +285,18 @@ class MatchClass(Pattern):
     patterns: Tree
     kwd_attrs: Tree
     kwd_patterns: Tree
+
+    class Meta:
+        sexpr_signature = ("expr", "pattern*")
+        # The options are the keyword patterns, with any name
+        sexpr_options = {"*": "pattern"}
+
+    def _sexpr_args(self):
+        return [self.cls.to_sexpr(), *(p.to_sexpr() for p in self.patterns.children)]
+
+    def _sexpr_options(self):
+        names = [attr.value for attr in self.kwd_attrs.children]
+        return {k: p.to_sexpr() for k, p in zip(names, self.kwd_patterns.children)}
 
     def __init__(self, cls, patterns=(), kwd_attrs=(), kwd_patterns=(), **kwargs):
         kwd_attrs = Tree("kwd_attrs", [_name_or_void(a) for a in kwd_attrs])

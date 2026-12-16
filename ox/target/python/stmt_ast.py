@@ -23,7 +23,7 @@ from .expr_ast import (
 )
 from .pattern_ast import Pattern, to_pattern
 from .type_param_ast import to_type_params, type_params_tokens
-from .utils import Cmd as CmdEnum, check_python_name
+from .utils import Cmd as CmdEnum, SexprMixin, check_python_name
 from ... import ast
 from ...ast import Stmt as StmtBase
 
@@ -67,7 +67,7 @@ __all__ = [
 BARE_COMMANDS = ("break", "continue", "pass")
 
 
-class Stmt(StmtBase):
+class Stmt(SexprMixin, StmtBase):
     """
     Base class for Python AST nodes that represent statements.
     """
@@ -180,6 +180,13 @@ class ExprStmt(StmtNode):
 
     expr: Expr
 
+    class Meta:
+        sexpr_signature = ("expr",)
+
+    @classmethod
+    def _meta_sexpr_symbol_map(cls) -> dict:
+        return {"expr": cls}
+
     def tokens(self, ctx):
         yield ctx.start_line()
         yield from self.expr.tokens(ctx)
@@ -191,6 +198,9 @@ class Return(StmtNode):
     """
 
     expr: Expr
+
+    class Meta:
+        sexpr_signature = ("expr?",)
 
     def __init__(self, expr=None, **kwargs):
         super().__init__(to_expr_or_none(expr), **kwargs)
@@ -213,6 +223,15 @@ class Cmd(StmtLeaf):
     """
 
     value: CmdEnum
+
+    class Meta:
+        sexpr_signature = ()
+
+    def _sexpr_head(self):
+        return self.value.value
+
+    def _sexpr_args(self):
+        return []
 
     @classmethod
     def Break(cls, **kwargs):
@@ -258,6 +277,13 @@ class Del(StmtNode):
 
     expr: Expr
 
+    class Meta:
+        sexpr_signature = ("target",)
+
+    @classmethod
+    def _sexpr_signature_for(cls, head, nargs):
+        return ("target", "target*"), {}
+
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
         def del_statement(expr, *args, **kwargs):
@@ -283,6 +309,9 @@ class Assign(StmtNode):
 
     targets: Tree
     value: Expr
+
+    class Meta:
+        sexpr_signature = ("target+", "expr")
 
     def __init__(self, targets, value, **kwargs):
         if isinstance(targets, Tree):
@@ -323,6 +352,9 @@ class AnnAssign(StmtNode):
     annotation: Expr
     value: Expr
 
+    class Meta:
+        sexpr_signature = ("target", "expr", "expr?")
+
     def __init__(self, target, annotation, value=None, **kwargs):
         super().__init__(
             to_target(target), to_expr(annotation), to_expr_or_none(value), **kwargs
@@ -352,6 +384,12 @@ class Inplace(StmtNode):
     rhs: Expr
     op = property(attrgetter("tag"))
 
+    class Meta:
+        sexpr_signature = ("target", "expr")
+
+    def _sexpr_head(self):
+        return self.tag.value
+
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
         fn = lambda op, x, y: cls(op, to_target(x), to_expr(y))
@@ -373,6 +411,9 @@ class Raise(StmtNode):
 
     exc: Expr
     cause: Expr
+
+    class Meta:
+        sexpr_signature = ("expr?", "expr?")
 
     def __init__(self, exc=None, cause=None, **kwargs):
         exc, cause = to_expr_or_none(exc), to_expr_or_none(cause)
@@ -403,6 +444,9 @@ class Assert(StmtNode):
     test: Expr
     msg: Expr
 
+    class Meta:
+        sexpr_signature = ("expr", "expr?")
+
     def __init__(self, test, msg=None, **kwargs):
         super().__init__(to_expr(test), to_expr_or_none(msg), **kwargs)
 
@@ -428,6 +472,7 @@ class NamesStmt(StmtNode):
 
     class Meta:
         abstract = True
+        sexpr_signature = ("name+",)
 
     keyword = ""
 
@@ -476,6 +521,12 @@ class Alias(StmtLeaf):
 
     value: str
     asname: str = attr_property("asname", None)
+
+    class Meta:
+        sexpr_signature = ("name", "name?")
+
+    def _sexpr_args(self):
+        return [self.value] if self.asname is None else [self.value, self.asname]
 
     def __init__(self, value, asname=None, **kwargs):
         value = dotted_name(value)
@@ -531,6 +582,9 @@ class Import(StmtNode):
 
     names: Tree
 
+    class Meta:
+        sexpr_signature = ("alias+",)
+
     def __init__(self, names, **kwargs):
         names = Tree("names", to_aliases(names))
         if not names.children:
@@ -559,6 +613,11 @@ class ImportFrom(StmtNode):
     names: Tree
     module: str = attr_property("module", None)
     level: int = attr_property("level", 0)
+
+    class Meta:
+        sexpr_fields = ("module", "names")
+        sexpr_signature = ("module", "alias+")
+        sexpr_options = {"level": "int"}
 
     def __init__(self, module, names, level=0, **kwargs):
         if module is not None:
@@ -599,6 +658,10 @@ class TypeAlias(StmtNode):
     value: Expr
     type_params: Tree
 
+    class Meta:
+        sexpr_signature = ("name", "expr")
+        sexpr_options = {"type_params": "[typeparam]"}
+
     def __init__(self, name, value, type_params=None, **kwargs):
         super().__init__(
             to_name(name), to_expr(value), to_type_params(type_params), **kwargs
@@ -630,6 +693,7 @@ class Block(ast.BlockMixin, Stmt):
 
     class Meta:
         separators = (":", "")
+        sexpr_signature = ("stmt*",)
 
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
@@ -680,6 +744,17 @@ class Function(StmtNode):
     decorators: Tree
     type_params: Tree
     is_async: bool = attr_property("is_async", False)
+
+    class Meta:
+        sexpr_signature = ("name", "params", "block")
+        sexpr_options = {
+            "annotation": "expr",
+            "decorators": "[expr]",
+            "type_params": "[typeparam]",
+        }
+
+    def _sexpr_head(self):
+        return "async def" if self.is_async else "def"
 
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
@@ -744,6 +819,10 @@ class ClassDef(StmtNode):
     decorators: Tree
     type_params: Tree
 
+    class Meta:
+        sexpr_signature = ("name", "[expr]", "block")
+        sexpr_options = {"decorators": "[expr]", "type_params": "[typeparam]"}
+
     def __init__(
         self, name, bases=(), body=None, decorators=None, type_params=None, **kwargs
     ):
@@ -791,6 +870,9 @@ class If(ast.BodyElseMixin, Stmt):
     body: Block
     other: Block
 
+    class Meta:
+        sexpr_signature = ("expr", "block", "block?")
+
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
         return {"if": lambda cond, body=None, other=None: cls(cond, body, other)}
@@ -831,6 +913,9 @@ class While(ast.BodyElseMixin, Stmt):
     body: Block
     other: Block
 
+    class Meta:
+        sexpr_signature = ("expr", "block", "block?")
+
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
         return {"while": lambda cond, body=None, other=None: cls(cond, body, other)}
@@ -855,6 +940,12 @@ class For(ast.BodyElseMixin, Stmt):
     body: Block
     other: Block
     is_async: bool = attr_property("is_async", False)
+
+    class Meta:
+        sexpr_signature = ("target", "expr", "block", "block?")
+
+    def _sexpr_head(self):
+        return "async for" if self.is_async else "for"
 
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
@@ -894,6 +985,13 @@ class WithItem(StmtNode):
 
     context: Expr
     target: Expr
+
+    class Meta:
+        sexpr_signature = ("expr", "target?")
+
+    @classmethod
+    def _meta_sexpr_symbol_map(cls) -> dict:
+        return {"withitem": cls}
 
     def __init__(self, context, target=None, **kwargs):
         target = None if target is None else to_target(target)
@@ -940,6 +1038,12 @@ class With(StmtNode):
     body: Block
     is_async: bool = attr_property("is_async", False)
 
+    class Meta:
+        sexpr_signature = ("[withitem]", "block")
+
+    def _sexpr_head(self):
+        return "async with" if self.is_async else "with"
+
     def __init__(self, items, body=None, is_async=False, **kwargs):
         items = Tree("items", to_with_items(items))
         if not items.children:
@@ -970,6 +1074,24 @@ class ExceptHandler(StmtNode):
     name: Expr
     body: Block
 
+    class Meta:
+        sexpr_signature = ("expr?", "name?", "block")
+
+    def _sexpr_args(self):
+        args = []
+        if self.type:
+            args.append(self.type.to_sexpr())
+            if self.name:
+                args.append(self.name.value)
+        args.append(self._sexpr_encode("block", self.body))
+        return args
+
+    @classmethod
+    def _sexpr_signature_for(cls, head, nargs):
+        # The body is last and the type and the name are omitted if absent
+        signature = {1: ("block",), 2: ("expr", "block")}.get(nargs)
+        return signature or ("expr", "name", "block"), {}
+
     def __init__(self, type=None, name=None, body=None, **kwargs):
         name = Void() if name is None else to_name(name)
         type = to_expr_or_none(type)
@@ -979,7 +1101,13 @@ class ExceptHandler(StmtNode):
 
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
-        return {"except": cls}
+        def handler(*args):
+            # The body is a list, last. The type and the name can be omitted.
+            if args and isinstance(args[-1], list):
+                return cls(*args[:-1], body=args[-1])
+            return cls(*args)
+
+        return {"except": handler}
 
     def tokens(self, ctx, star=False):
         yield ctx.start_line()
@@ -1007,6 +1135,12 @@ class Try(StmtNode):
     other: Block
     final: Block
     is_star: bool = attr_property("is_star", False)
+
+    class Meta:
+        sexpr_signature = ("block", "[handler]", "block?", "block?")
+
+    def _sexpr_head(self):
+        return "try*" if self.is_star else "try"
 
     def __init__(
         self, body=None, handlers=(), other=None, final=None, is_star=False, **kwargs
@@ -1058,6 +1192,10 @@ class MatchCase(StmtNode):
     body: Block
     guard: Expr
 
+    class Meta:
+        sexpr_signature = ("pattern", "block")
+        sexpr_options = {"guard": "expr"}
+
     def __init__(self, pattern, body=None, guard=None, **kwargs):
         super().__init__(
             to_pattern(pattern), to_block(body), to_expr_or_none(guard), **kwargs
@@ -1084,6 +1222,9 @@ class Match(StmtNode):
 
     subject: Expr
     cases: Tree
+
+    class Meta:
+        sexpr_signature = ("expr", "case+")
 
     def __init__(self, subject, cases, **kwargs):
         cases = Tree("cases", list(cases))

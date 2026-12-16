@@ -1,8 +1,8 @@
 from .expr_ast import Name, Expr, PyAtom, Atom, to_expr, to_target
 from .operators import Inplace as InplaceOpEnum
 from .parser import parse as _parse
-from .stmt_ast import Stmt, Cmd, BARE_COMMANDS, Block, Assign, Inplace
-from .utils import is_python_name
+from .stmt_ast import Stmt, Cmd, Block, Assign, Inplace
+from .utils import is_python_name, STANDALONE_HEADS
 from ...ast.wrapper import Wrapper, unwrap, unwrap_nested, wrap as _wrap
 
 wrap = lambda x: _wrap(x, Py)
@@ -110,6 +110,7 @@ class SMagic:
                                 kwonly=[...], kwarg=param (all optional)
         arg                     name, default=None, annotation=None
         as                      expr, target (with-item or alias pair)
+        void                    none (an absent optional expression)
 
     Parameters of "def" and "lambda" are a list in source order: a str or Name
     is a parameter, "x=v" is given by keyword nodes (S("keyword", "x", v)) or by
@@ -123,6 +124,8 @@ class SMagic:
         head                    arguments
         ----------------------  ----------------------------------------------
         do                      stmt, ... (a block)
+        expr                    expr (an expression statement, which is
+                                written as the expr alone in a block)
         pass break continue     none (a str alone is also accepted)
         return                  [expr]
         raise                   [exc, [cause]]
@@ -138,8 +141,10 @@ class SMagic:
         while                   cond, block, [else block]
         for  "async for"        target, iter, block, [else block]
         with  "async with"      items, block (item: expr, as(expr, target))
+        withitem                expr, [target] (a single with item)
         try  "try*"             block, [handlers], [else block], [finally block]
-        except                  [type], [name], block
+        except                  [type, [name]], block (the block is a list
+                                and it is last)
         def  "async def"        name, params, block, annotation=, decorators=,
                                 type_params=[...]
         class                   name, bases, block, keywords={}, decorators=,
@@ -168,12 +173,21 @@ class SMagic:
         ----------------------  ----------------------------------------------
         "pattern value"         expr (literal, signed or complex number, dotted
                                 name, None, True or False)
-        "pattern as"            [pattern], [name] (capture, wildcard or "as")
+        "pattern as"            [pattern], [name] (wildcard, "as"; a name
+                                alone is a capture)
         "pattern or"            pattern, pattern, ...
         "pattern seq"           pattern, ... (printed with brackets)
         "pattern star"          [name] (*name or *_)
         "pattern map"           (key, pattern), ..., rest=None
         "pattern class"         cls, pattern, ..., name=pattern, ...
+
+    S-expressions are also plain data. ``node.to_sexpr()`` returns a tuple
+    ``(head, *args)`` that ``from_sexpr`` turns back into the node, and the data
+    can be changed as ordinary Python values. The data differs from the call to
+    ``S`` in a few places: a tuple is always an S-expression, never a tuple
+    display, None is the literal None, a name in an expression is
+    ``("name", "x")`` and options such as ``decorators`` or ``level`` are a dict
+    in the last element. See ``ox.target.python.sexpr_data`` and the tutorial.
 
     A str alone, without other arguments, is a statement if it is one of
     "break", "continue", "pass", "return", "raise", "yield" or "do", which are
@@ -281,7 +295,5 @@ sexpr_map = {
     "atom": Atom,
     "name": Name,
 }
-#: Heads whose constructor takes no arguments: a str alone is a statement.
-STANDALONE_HEADS = frozenset((*BARE_COMMANDS, "return", "raise", "yield", "do"))
 py = PyMagic()
 S = SMagic()

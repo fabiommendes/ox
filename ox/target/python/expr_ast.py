@@ -4,6 +4,7 @@ import re
 from typing import Union
 
 from ...tree import Node
+from .utils import SexprMixin, STANDALONE_HEADS
 from .operators import (
     UnaryOp as UnaryOpEnum,
     BinaryOp as BinaryOpEnum,
@@ -71,7 +72,7 @@ __all__ = [
 ]
 
 
-class Expr(ast.Expr):
+class Expr(SexprMixin, ast.Expr):
     """
     Base class for Python AST nodes that represent expressions.
 
@@ -152,6 +153,16 @@ class Void(ast.VoidMixin, Expr):
     node.
     """
 
+    class Meta:
+        sexpr_signature = ()
+
+    @classmethod
+    def _meta_sexpr_symbol_map(cls) -> dict:
+        return {"void": cls}
+
+    def _sexpr_args(self):
+        return []
+
     def attr(self, attr: str) -> Expr:
         raise TypeError("invalid operation with void node: getattr")
 
@@ -218,6 +229,20 @@ class Atom(ast.AtomMixin, ExprLeaf):
 
     class Meta:
         types = PyAtom
+        sexpr_signature = ("any",)
+
+    @classmethod
+    def _meta_sexpr_symbol_map(cls) -> dict:
+        return {"atom": cls}
+
+    def to_sexpr(self):
+        """
+        The value itself. A str that is a command when alone has the head.
+        """
+        value = self.value
+        if isinstance(value, str) and value in STANDALONE_HEADS:
+            return ("atom", value)
+        return value
 
     def from_static_children(self, value):
         if isinstance(value, PyAtom):
@@ -253,6 +278,14 @@ class Name(ast.NameMixin, ExprLeaf):
 
     class Meta:
         types = (str,)
+        sexpr_signature = ("name",)
+
+    @classmethod
+    def _meta_sexpr_symbol_map(cls) -> dict:
+        return {"name": cls}
+
+    def _sexpr_args(self):
+        return [self.value]
 
     def from_static_children(self, value):
         return to_expr(value)
@@ -269,6 +302,12 @@ class FString(ExprLeaf):
     """
 
     value: str
+
+    class Meta:
+        sexpr_signature = ("str",)
+
+    def _sexpr_args(self):
+        return [self.value]
 
     def __init__(self, value, **kwargs):
         try:
@@ -335,6 +374,9 @@ class Compare(Variadic):
     __slots__ = ("_tag",)
     precedence_level = PRECEDENCE_COMPARE
 
+    class Meta:
+        sexpr_signature = ("expr", "expr", "expr*")
+
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
         def same_operator(op):
@@ -355,10 +397,32 @@ class Compare(Variadic):
             return [self._tag] * (len(self._children) - 1)
         return self._tag
 
+    def _sexpr_head(self):
+        ops = set(self.op_list)
+        return ops.pop().value if len(ops) == 1 else "compare"
+
+    def _sexpr_args(self):
+        operands = [child.to_sexpr() for child in self._children]
+        if self._sexpr_head() != "compare":
+            return operands
+        args = [operands[0]]
+        for op, operand in zip(self.op_list, operands[1:]):
+            args.extend((op.value, operand))
+        return args
+
+    @classmethod
+    def _sexpr_signature_for(cls, head, nargs):
+        if head != "compare":
+            return super()._sexpr_signature_for(head, nargs)
+        if nargs < 3 or nargs % 2 == 0:
+            msg = "'compare' takes operands and operators in turn: expr, op, expr, ..."
+            raise ValueError(msg)
+        return ("expr", *("op", "expr") * (nargs // 2)), {}
+
     def __eq__(self, other):
         if type(self) is type(other):
             return (
-                self._tag == other._tag
+                self.op_list == other.op_list
                 and self._attrs == other._attrs
                 and self._children == other._children
             )
@@ -430,8 +494,13 @@ class BoolOp(ast.BinaryMixin, ExprNode):
 
     class Meta:
         abstract = True
+        sexpr_signature = ("expr", "expr")
 
     keyword = ""
+
+    @classmethod
+    def _sexpr_signature_for(cls, head, nargs):
+        return ("expr", "expr", "expr*"), {}
 
     def tokens(self, ctx):
         # A chain of the same operator has the same meaning with or without
@@ -490,6 +559,10 @@ class UnaryOp(ast.UnaryOpMixin, ExprNode):
 
     class Meta:
         sexpr_skip = ("+", "-")
+        sexpr_signature = ("expr",)
+
+    def _sexpr_head(self):
+        return self.tag.value
 
     def tokens(self, ctx):
         yield self.op.value
@@ -514,6 +587,17 @@ class BinOp(ast.BinaryOpMixin, ExprNode):
 
     class Meta:
         sexpr_unary_op_class = UnaryOp
+        sexpr_signature = ("expr", "expr")
+
+    def _sexpr_head(self):
+        return self.tag.value
+
+    @classmethod
+    def _sexpr_signature_for(cls, head, nargs):
+        # "+" and "-" with one operand are unary. The others fold the operands.
+        if nargs == 1 and head in ("+", "-"):
+            return ("expr",), {}
+        return ("expr", "expr", "expr*"), {}
 
     def from_static_children(self, lhs, rhs):
         return to_expr(self.tag.function(lhs, rhs))
@@ -543,6 +627,12 @@ class Starred(ExprNode):
     kwstar: bool = attr_property("kwstar", False)
     precedence_level = PRECEDENCE_LAMBDA
 
+    class Meta:
+        sexpr_signature = ("expr",)
+
+    def _sexpr_head(self):
+        return "dstar" if self.kwstar else "star"
+
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
         return {
@@ -563,6 +653,9 @@ class As(ExprNode):
     expr: Expr
     alias: Expr
 
+    class Meta:
+        sexpr_signature = ("expr", "target")
+
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
         return {"as": lambda expr, alias: cls(to_expr(expr), to_target(alias))}
@@ -582,6 +675,10 @@ class Keyword(ExprNode):
 
     expr: Expr
     name: str = attr_property("name")
+
+    class Meta:
+        sexpr_fields = ("name", "expr")
+        sexpr_signature = ("name", "expr")
 
     def __init__(self, expr, name, **kwargs):
         super().__init__(expr, name, **kwargs)
@@ -604,6 +701,9 @@ class GetAttr(ast.GetAttrMixin, ExprNode):
     expr: Expr
     attr: str
     precedence_level = PRECEDENCE_PRIMARY
+
+    class Meta:
+        sexpr_signature = ("expr", "name")
 
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
@@ -647,6 +747,9 @@ class GetItem(ast.GetItemMixin, ExprNode):
     index: Expr
     precedence_level = PRECEDENCE_PRIMARY
 
+    class Meta:
+        sexpr_signature = ("expr", "expr")
+
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
         return {"index": lambda expr, index: cls(to_expr(expr), to_expr(index))}
@@ -676,6 +779,9 @@ class Slice(ExprNode):
     start: Expr
     stop: Expr
     step: Expr
+
+    class Meta:
+        sexpr_signature = ("expr?", "expr?", "expr?")
 
     def __init__(self, start=None, stop=None, step=None, **kwargs):
         super().__init__(
@@ -709,6 +815,9 @@ class Call(ExprNode):
     expr: Expr
     args: Tree
     precedence_level = PRECEDENCE_PRIMARY
+
+    class Meta:
+        sexpr_signature = ("expr", "expr*")
 
     # noinspection PyMethodParameters
     @classmethod
@@ -808,6 +917,9 @@ class Await(ExprNode):
     expr: Expr
     precedence_level = PRECEDENCE_AWAIT
 
+    class Meta:
+        sexpr_signature = ("expr",)
+
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
         return {"await": lambda expr: cls(to_expr(expr))}
@@ -826,6 +938,9 @@ class Yield(ExprNode):
     """
 
     expr: Expr
+
+    class Meta:
+        sexpr_signature = ("expr?",)
 
     def __init__(self, expr=None, **kwargs):
         super().__init__(to_expr_or_none(expr), **kwargs)
@@ -848,6 +963,9 @@ class YieldFrom(ExprNode):
     """
 
     expr: Expr
+
+    class Meta:
+        sexpr_signature = ("expr",)
 
     def __init__(self, expr, **kwargs):
         super().__init__(to_expr(expr), **kwargs)
@@ -873,6 +991,9 @@ class Walrus(ExprNode):
     target: Expr
     value: Expr
 
+    class Meta:
+        sexpr_signature = ("target", "expr")
+
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
         return {":=": lambda target, value: cls(to_target(target), to_expr(value))}
@@ -894,6 +1015,9 @@ class Ternary(ExprNode):
     then: Expr
     other: Expr
     precedence_level = PRECEDENCE_TERNARY
+
+    class Meta:
+        sexpr_signature = ("expr", "expr", "expr")
 
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
@@ -927,6 +1051,10 @@ class ArgDef(ExprNode):
     arg: Expr
     default: Expr
     annotation: Expr
+
+    class Meta:
+        sexpr_signature = ("name", "expr?")
+        sexpr_options = {"annotation": "expr"}
 
     @property
     def name(self):
@@ -990,6 +1118,16 @@ class Arguments(ExprNode):
     vararg: Expr
     kwonly: Tree
     kwarg: Expr
+
+    class Meta:
+        sexpr_signature = ()
+        sexpr_options = {
+            "posonly": "[param]",
+            "args": "[param]",
+            "vararg": "param",
+            "kwonly": "[param]",
+            "kwarg": "param",
+        }
 
     def __init__(
         self, posonly=(), args=(), vararg=None, kwonly=(), kwarg=None, **kwargs
@@ -1134,6 +1272,9 @@ class Lambda(ExprNode):
     expr: Expr
     precedence_level = PRECEDENCE_LAMBDA
 
+    class Meta:
+        sexpr_signature = ("params", "expr")
+
     def __init__(self, args, expr, **kwargs):
         args = to_arguments(args)
         if args.has_annotations:
@@ -1178,6 +1319,7 @@ class Container(Variadic):
         abstract = True
         separator = ", "
         brackets = "", ""
+        sexpr_signature = ("expr*",)
 
     is_empty = property(lambda self: len(self._children) == 0)
 
@@ -1255,6 +1397,14 @@ class Dict(Container):
 
     class Meta:
         brackets = "{}"
+        sexpr_signature = ("dictitem*",)
+
+    def _sexpr_args(self):
+        keys, values = self._children[::2], self._children[1::2]
+        return [
+            [k.to_sexpr(), v.to_sexpr()] if k else ("dstar", v.to_sexpr())
+            for k, v in zip(keys, values)
+        ]
 
     @classmethod
     def from_items(cls, pairs, **kwargs):
@@ -1332,6 +1482,12 @@ class Comprehension(ExprNode):
     ifs: Tree
     is_async: bool = attr_property("is_async", False)
 
+    class Meta:
+        sexpr_signature = ("target", "expr", "expr*")
+
+    def _sexpr_head(self):
+        return "async comp" if self.is_async else "comp"
+
     def __init__(self, target, iter, ifs=(), **kwargs):
         ifs = Tree("ifs", [to_expr(x) for x in ifs])
         super().__init__(to_target(target), to_expr(iter), ifs, **kwargs)
@@ -1380,6 +1536,9 @@ class ListComp(ExprNode):
     generators: Tree
     brackets = "[]"
 
+    class Meta:
+        sexpr_signature = ("expr", "comp+")
+
     def __init__(self, elt, generators, **kwargs):
         super().__init__(to_expr(elt), _to_generators(generators), **kwargs)
 
@@ -1427,6 +1586,9 @@ class DictComp(ExprNode):
     key: Expr
     value: Expr
     generators: Tree
+
+    class Meta:
+        sexpr_signature = ("expr", "expr", "comp+")
 
     def __init__(self, key, value, generators, **kwargs):
         super().__init__(

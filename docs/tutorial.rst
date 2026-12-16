@@ -334,6 +334,77 @@ Use ``parse_expr``, ``parse_stmt`` and ``parse_block`` to require a specific kin
 of result. All of them are in ``ox.target.python``.
 
 
+Nodes as plain data
+-------------------
+
+``to_sexpr`` turns a node into plain Python data, the S-expression that creates
+it. It accepts nodes, wrapped nodes and builders. (``py.x.to_sexpr`` is
+attribute access, so a wrapped node needs the function. A plain node also has
+the method ``node.to_sexpr()``.)
+
+>>> from ox.target.python import to_sexpr, from_sexpr
+>>> to_sexpr(py['return x + 1'])
+('return', ('+', ('name', 'x'), 1))
+
+The format is small:
+
+* A tuple is always an S-expression: ``(head, *args)``, with a str head from
+  the table of ``S``. A tuple is never a tuple display, which is
+  ``('tuple', 1, 2)``.
+* A list is a block of statements or a list of arguments, such as the
+  parameters of a function.
+* A name in an expression is ``('name', 'x')``. A bare str is a string literal,
+  and a plain name only where ``S`` takes a name: attribute, function and
+  parameter names, imports.
+* Numbers, None, True, False, bytes, complex and ``...`` are themselves.
+* Options that ``S`` takes by keyword (``annotation``, ``decorators``,
+  ``type_params``, ``guard``, ``level``...) are a dict in the last element, only
+  if they differ from the default.
+
+Equal nodes have equal data, and the data has no nodes. The body of a function
+is a list:
+
+>>> func = py['''def f(a, b=1):
+...     if a > b:
+...         return a
+...     return b''']
+>>> to_sexpr(func)
+('def', 'f', ['a', ('arg', 'b', 1)], [('if', ('>', ('name', 'a'), ('name', 'b')), [('return', ('name', 'a'))]), ('return', ('name', 'b'))])
+
+Since it is ordinary data, a short recursive function can rewrite it. This one
+folds constant arithmetic:
+
+>>> def fold(data):
+...     if isinstance(data, list):
+...         return [fold(x) for x in data]
+...     if not isinstance(data, tuple):
+...         return data
+...     head, *args = map(fold, data)
+...     if head in ('+', '*') and all(type(a) is int for a in args):
+...         return args[0] + args[1] if head == '+' else args[0] * args[1]
+...     return (head, *args)
+>>> folded = fold(to_sexpr(py['y = x * (2 + 3)']))
+>>> folded
+('=', ('name', 'y'), ('*', ('name', 'x'), 5))
+
+``from_sexpr`` is the way back. It returns a node:
+
+>>> print(from_sexpr(folded).source())
+y = x * 5
+
+The data given to ``from_sexpr`` can also have nodes and wrapped nodes. It
+raises ``SexprError`` with the position of the problem:
+
+>>> from_sexpr(('return', py.x + 1, py.y))
+Traceback (most recent call last):
+    ...
+ox.target.python.sexpr_data.SexprError: data: 'return' takes 0 to 1 arguments, got 2
+>>> from_sexpr(('if', py.c, [('retrn', 1)]))
+Traceback (most recent call last):
+    ...
+ox.target.python.sexpr_data.SexprError: data[2][0][0]: unknown head 'retrn', did you mean 'return'?
+
+
 The fluent API
 --------------
 

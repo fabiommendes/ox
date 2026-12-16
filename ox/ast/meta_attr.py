@@ -73,6 +73,14 @@ class Meta:
         return {} if self.is_root else self.root_meta.wrapper_roles
 
     @cached_property
+    def sexpr_heads(self) -> Tuple[str, ...]:
+        """
+        The str heads of the S-expressions that create nodes of the class.
+        """
+        symbols = self.type._meta_sexpr_symbol_map()
+        return tuple(k for k in symbols if isinstance(k, str))
+
+    @cached_property
     def sexpr_symbol_map(self):
         """
         A mapping from symbols/strings/types to the corresponding S-Expression

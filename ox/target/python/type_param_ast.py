@@ -48,6 +48,10 @@ class TypeVarDef(TypeParam):
     bound: Expr
     default: Expr
 
+    class Meta:
+        sexpr_signature = ("name", "expr?")
+        sexpr_options = {"default": "expr"}
+
     def __init__(self, name, bound=None, default=None, **kwargs):
         super().__init__(
             _name(name), to_expr_or_none(bound), to_expr_or_none(default), **kwargs
@@ -77,6 +81,10 @@ class TypeVarTupleDef(TypeParam):
     default: Expr
     prefix = "*"
 
+    class Meta:
+        sexpr_signature = ("name",)
+        sexpr_options = {"default": "expr"}
+
     def __init__(self, name, default=None, **kwargs):
         super().__init__(_name(name), to_expr_or_none(default), **kwargs)
 
@@ -93,6 +101,10 @@ class ParamSpecDef(TypeParam):
     name: Name
     default: Expr
     prefix = "**"
+
+    class Meta:
+        sexpr_signature = ("name",)
+        sexpr_options = {"default": "expr"}
 
     def __init__(self, name, default=None, **kwargs):
         super().__init__(_name(name), to_expr_or_none(default), **kwargs)
