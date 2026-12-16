@@ -1,6 +1,6 @@
 from typing import Union
 
-from sidekick import curry, uncons, Node
+from ...tree import Node
 from .operators import UnaryOp as UnaryOpEnum, BinaryOp as BinaryOpEnum, ComparisonOp
 from ... import ast
 from ...ast import Tree
@@ -117,7 +117,7 @@ class Void(ast.VoidMixin, Expr):
 
 
 to_expr = Expr._meta.coerce
-register_expr = curry(2, to_expr.register)
+register_expr = to_expr.register
 register_expr(list, lambda xs: List(map(to_expr, xs)))
 register_expr(set, lambda xs: Set(map(to_expr, xs)))
 register_expr(tuple, lambda xs: Tuple(map(to_expr, xs)))
@@ -295,9 +295,9 @@ class Compare(ExprNode):
         yield from wrap_tokens(child.tokens(ctx), wrap)
 
     def tokens(self, ctx):
-        first, rest = uncons(self.child_tokens(x, "child", ctx) for x in self._children)
-        yield from first
-        for op, item in zip(self.op_list, rest):
+        parts = (self.child_tokens(x, "child", ctx) for x in self._children)
+        yield from next(parts)  # a comparison always has at least two operands
+        for op, item in zip(self.op_list, parts):
             yield f" {op.value} "
             yield from item
 

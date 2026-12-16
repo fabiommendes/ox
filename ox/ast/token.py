@@ -1,4 +1,4 @@
-from sidekick import Leaf
+from ..tree import Leaf
 from .utils import attr_property
 
 

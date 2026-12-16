@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Type
 
-from sidekick import alias
+from operator import attrgetter
 from .ast_core import ExprNode, Expr
 from ..operators import Op, BinaryOp
 
@@ -23,7 +23,7 @@ class BinaryOpMixin(ExprNode):
     lhs: Expr
     rhs: Expr
 
-    op = alias("_tag")
+    op = property(attrgetter("_tag"))
     operators = BinaryOp
     precedence_level = property(lambda self: self.op.precedence_level)
 
@@ -78,7 +78,7 @@ class UnaryOpMixin(ExprNode):
     tag: Op
     expr: Expr
 
-    op = alias("_tag")
+    op = property(attrgetter("_tag"))
 
     class Meta:
         abstract = True

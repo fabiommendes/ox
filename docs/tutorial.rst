@@ -72,7 +72,7 @@ programs
 
 >>> tokens = lex('even(x) = if x % 2 == 0 then 1 else 0;')
 >>> list(tokens)  # doctest: +ELLIPSIS
-[Token(NAME, 'even'), Token(CTRL, '('), ..., Token(INT, 0), Token(CTRL, ';')]
+[Token('NAME', 'even'), Token('CTRL', '('), ..., Token('INT', 0), Token('CTRL', ';')]
 
 This minimal lexer will work for now.
 
@@ -150,10 +150,11 @@ The next step is a transformer
 
 .. code-block:: python
 
-    from lark import InlineTransformer
+    from lark import Transformer, v_args
     fn = staticmethod
 
-    class CremildaT(InlineTransformer):
+    @v_args(inline=True)
+    class CremildaT(Transformer):
         int = int
         float = float
         name = str

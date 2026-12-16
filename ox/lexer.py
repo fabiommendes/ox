@@ -1,5 +1,5 @@
 import re
-from typing import Callable, Any, Iterator, Pattern, Iterable
+from typing import Callable, Any, Iterator, Iterable
 
 from lark import Lark, Token, Visitor, UnexpectedToken
 
@@ -11,7 +11,7 @@ LARK_GRAMMAR = load_grammar("lark")
 (TOKEN,) = [x for x in LARK_GRAMMAR.terminals if x.name == "TOKEN"]
 TOKEN = TOKEN.pattern.to_regexp()
 TOKEN_EXT = re.compile(r"(?P<skip>_)?(?P<name>" + TOKEN + r"?)(?P<priority>_\d+_)?")
-Decl = Pattern | str
+Decl = re.Pattern | str
 
 
 class Lexer:
@@ -32,12 +32,12 @@ class Lexer:
 def lexer(
     grammar: str | None = None,
     /,
-    extra=Iterable[tuple[str, Decl]],
+    extra: Iterable[tuple[str, Decl]] = (),
     *,
     ignore: Iterable[Decl] = (),
     **kwargs: dict[str, Decl],
 ) -> Lexer:
-    """
+    r"""
     Create a lexer function from token declarations.
 
     >>> lex = lexer(
@@ -48,8 +48,8 @@ def lexer(
     ...     WS=r'\s+',
     ...     ignore=['WS'],
     ... )
-    >>> lex("1 + 2"))
-    iter(["1", "+", "2"])
+    >>> [tk.value for tk in lex("1 + 2")]
+    [1.0, '+', 2.0]
     """
 
     # Validate input
@@ -76,7 +76,7 @@ def lexer(
         if ignore:
             ignore_declaration = "\n".join(f"%ignore {name}" for name in ignore)
             rule_definitions.append(f"\n{ignore_declaration}")
-        grammar_source = "\n".join(grammar)
+        grammar_source = "\n".join(rule_definitions)
         tokens = [lex.name for lex in lex_rules]
 
         for rule in lex_rules:
@@ -86,7 +86,7 @@ def lexer(
 
 
 def tokenize(expr, *args, **kwargs):
-    """
+    r"""
     Tokenize expression using given rules.
 
     If you want to run the lexer more than once, it is probably better to
@@ -97,8 +97,8 @@ def tokenize(expr, *args, **kwargs):
             The input string.
 
     Example:
-        >>> tokenize("foo bar", NAME=r"[a-z]+", ignore=[r"\s"])
-        ["foo", "bar"]
+        >>> tokenize("foo bar", NAME=r"[a-z]+", WS=r"\s+", ignore="WS")
+        [Token('NAME', 'foo'), Token('NAME', 'bar')]
     """
     return list(lexer(*args, **kwargs)(expr))
 
@@ -138,7 +138,14 @@ class Lex:
         else:
             raise TypeError(f"invalid argument for Lex: {arg}")
 
-        return Lex(pattern, name=name, priority=priority, ignore=ignore, transform=fn)
+        return Lex(
+            pattern,
+            name=name,
+            priority=priority,
+            ignore=ignore,
+            skip=skip,
+            transform=fn,
+        )
 
     def __init__(
         self,
@@ -210,7 +217,6 @@ def lexer_from_grammar(grammar: str, functions, token_names=None) -> Lexer:
     token_names = " | ".join(token_names)
     full_grammar = "start : tk*\ntk : {}\n\n{}".format(token_names, grammar)
 
-    lex = Lexer(lex_function)
     callbacks = {name: token_callback(fn) for name, fn in functions.items()}
     try:
         lark = Lark(full_grammar, parser="lalr", lexer_callbacks=callbacks)
@@ -219,7 +225,7 @@ def lexer_from_grammar(grammar: str, functions, token_names=None) -> Lexer:
         print(full_grammar)
         print()
         raise ValueError(f"invalid token declarations: {exc}")
-    lex_function = lark.lex
+    lex = Lexer(lark.lex)
     lex.grammar = grammar
     lex.lexer_callbacks = callbacks
     return lex

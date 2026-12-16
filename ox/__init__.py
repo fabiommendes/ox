@@ -1,5 +1,5 @@
 """
-A simple compiler of compilers generator based on Lark-parser.
+A simple compiler of compilers generator based on Lark.
 """
 from .exceptions import *
 from .lexer import lexer, tokenize

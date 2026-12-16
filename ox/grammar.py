@@ -5,7 +5,7 @@ from pathlib import Path
 from functools import lru_cache
 
 OPTIONS = {"lark-expansions": {"start": "expansions"}}
-DEFAULTS = {"parser": "lalr"}
+DEFAULTS = {"parser": "lalr", "maybe_placeholders": False}
 SOURCE = {"lark-expansions": "lark"}
 PATH = Path(__file__).parent / "grammars"
 

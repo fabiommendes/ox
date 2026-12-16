@@ -1,20 +1,12 @@
-from typing import Optional
-from sidekick import Maybe
-from sidekick import SExpr, Node as NodeBase, Leaf as LeafBase
-from sidekick.tree.node_base import NodeOrLeaf
+from ..tree import SExpr, Node as NodeBase, Leaf as LeafBase, NodeOrLeaf
 from .ast_meta import ASTMeta
 from .ast_meta_mixin import HasMetaMixin
 from .children import ChildrenBase
+from .maybe import Maybe, Nothing
 from .meta_attr import Meta
 from .print_context import PrintContext
 from .token import Token
 from .utils import wrap_tokens, from_template
-
-
-class Meta:
-    abstract: bool = True
-    root: bool = True
-    print_context_class: type[PrintContext] = PrintContext
 
 
 class Tree(SExpr):
@@ -41,10 +33,6 @@ class AST(HasMetaMixin, NodeOrLeaf, metaclass=ASTMeta):
 
     # Attributes
     precedence_level: int = 0
-    syntatic_context: Optional[str] = None
-    syntatic_context_children: str | dict[str, str | None] | None = None
-    execution_context: Optional[str] = None
-    meta = None
 
     # Queries
     is_stmt: bool = False
@@ -72,9 +60,9 @@ class AST(HasMetaMixin, NodeOrLeaf, metaclass=ASTMeta):
 
         It returns a Maybe type:
             Nothing -> value cannot be known statically
-            Just(value) -> value is known
+            Just(value) -> value is known, even if the value is None
         """
-        return Maybe.Nothing
+        return Nothing
 
     def source(self, context=None):
         """

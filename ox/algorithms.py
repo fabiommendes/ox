@@ -1,6 +1,15 @@
 import operator as op
 from types import MappingProxyType
-from typing import Callable, Sequence, Mapping, Container, Iterable, TypeVar, overload
+from typing import (
+    Any,
+    Callable,
+    Container,
+    Iterable,
+    Mapping,
+    Sequence,
+    TypeVar,
+    overload,
+)
 
 __all__ = ["reduce_op_chain"]
 
@@ -64,7 +73,7 @@ PYTHON_PRECEDENCE_RULES = MappingProxyType(
 PYTHON_RIGHT_ASSOCIATIVE = frozenset({op.pow, "**"})
 NOT_GIVEN = object()
 
-Sexpr = TypeVar("Sexpr", str[T, T | "Sexpr", T | "Sexpr"])
+type Sexpr[V] = tuple[Any, V | Sexpr[V], V | Sexpr[V]]
 
 
 @overload
@@ -72,16 +81,16 @@ def reduce_op_chain(
     chain: Sequence[T],
     precedence: Mapping[T, int] = PYTHON_PRECEDENCE_RULES,
     right_assoc: Container[T] = PYTHON_RIGHT_ASSOCIATIVE,
-) -> Sexpr:
+) -> Sexpr[T]:
     ...
 
 
 @overload
 def reduce_op_chain(
     chain: Sequence[T],
-    precedence: Mapping[T] = PYTHON_PRECEDENCE_RULES,
+    precedence: Mapping[T, int] = PYTHON_PRECEDENCE_RULES,
     right_assoc: Container = PYTHON_RIGHT_ASSOCIATIVE,
-    expr=Callable[[T, T, T], S],
+    expr: Callable[[Any, T, T], S] = ...,
 ) -> S:
     ...
 

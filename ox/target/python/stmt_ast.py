@@ -1,9 +1,9 @@
 from functools import partial
+from operator import attrgetter
 
 from ox.ast import Tree
 from ox.ast.utils import intersperse
 from ox.target.python.operators import Inplace as InplaceOpEnum
-from sidekick import curry, alias
 from .expr_ast import (
     Expr,
     Name,
@@ -62,7 +62,7 @@ class StmtNode(ast.StmtNode, Stmt):
 
 
 to_stmt = Stmt._meta.coerce
-register_stmt = curry(2, to_stmt.register)
+register_stmt = to_stmt.register
 register_stmt(Expr, lambda x: ExprStmt(x))
 register_stmt(tuple, lambda x: Block(x))
 register_stmt(list, lambda x: Block(x))
@@ -247,7 +247,7 @@ class Inplace(StmtNode):
     tag: InplaceOpEnum
     lhs: Expr
     rhs: Expr
-    op = alias("tag")
+    op = property(attrgetter("tag"))
 
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:

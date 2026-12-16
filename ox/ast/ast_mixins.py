@@ -1,4 +1,5 @@
-from sidekick import Just, Maybe, Node
+from ..tree import Node
+from .maybe import Just, Maybe
 from .ast_core import ExprLeaf, ExprNode, Expr, StmtNode, Stmt
 from .utils import attr_property, from_template
 

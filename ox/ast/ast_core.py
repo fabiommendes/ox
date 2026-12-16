@@ -1,4 +1,4 @@
-from sidekick.tree import SExprBase
+from ..tree import SExprBase
 from .ast_base import AST, Leaf, Node
 
 __all__ = ["Expr", "ExprLeaf", "ExprNode", "Stmt", "StmtLeaf", "StmtNode"]

@@ -79,7 +79,7 @@ Ox can be installed using pip::
 
     $ python3 -m pip install ox-parser --user
 
-It only works on Python 3.10+.
+It only works on Python 3.12+.
 
 
 Usage
@@ -119,7 +119,7 @@ returns a sequence of tokens:
  
 >>> tokens = lexer('21 + 21')
 >>> list(tokens)
-[Token(NUMBER, 21.0), Token(PLUS, '+'), Token(NUMBER, 21.0)]
+[Token('NUMBER', 21.0), Token('PLUS', '+'), Token('NUMBER', 21.0)]
 
 We can easily retrieve the value or the type for each token on the list:
 

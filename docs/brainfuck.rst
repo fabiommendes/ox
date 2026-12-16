@@ -131,14 +131,15 @@ We can transform those fragments into Python code using a transformer.
 
 .. code-block:: python
 
-    from lark import InlineTransformer
+    from lark import Transformer, v_args
     from ox.target.python import py, S
 
     ptr = py.ptr
     tape = py.tape
 
 
-    class Transformer(InlineTransformer):
+    @v_args(inline=True)
+    class BrainfuckTransformer(Transformer):
         def change(self, by):
             by = by.count('+') - by.count('-')
             if by > 0:
@@ -175,7 +176,7 @@ We can transform those fragments into Python code using a transformer.
 
     def parse(st):
         tree = parser(st)
-        return Transformer().transform(tree)
+        return BrainfuckTransformer().transform(tree)
 
 
 Now we can test parsing some very simple code,

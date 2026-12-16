@@ -1,6 +1,6 @@
 from types import MappingProxyType
 
-from sidekick.tree import NodeOrLeaf
+from ..tree import NodeOrLeaf
 from .utils import NotImplementedDescriptor
 
 BINARY_OPERATORS = MappingProxyType(
