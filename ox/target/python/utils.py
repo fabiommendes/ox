@@ -21,12 +21,10 @@ def is_python_name(name: str) -> bool:
 
 def check_python_name(name: str) -> str:
     """
-    Raise ValueError if name is not a valid Python name.
-
-    Coerce to string and return result if valid.
+    Raise TypeError if name is not a string and ValueError if it is not a valid
+    Python name. Return the name if valid.
     """
-    name = str(name)
-    if name != name:
+    if not isinstance(name, str):
         cls_name = type(name).__name__
         raise TypeError(f"name must be a string, got {cls_name}")
     elif name in PYTHON_KEYWORDS or not name.isidentifier():

@@ -427,7 +427,7 @@ def calc(x):
 
 We can make it available into our own Python code running it with eval():
 
->> ns = {}
+>>> ns = {}
 >>> exec(compile_expr('40 + 2 + x'), ns)
 >>> expr = ns['calc']
 >>> expr(x=1)

@@ -28,6 +28,7 @@ from ox.target.python import (
     Set,
     Dict,
     Del,
+    Arguments,
 )
 from ox.target.python import to_expr, py, unwrap
 from ox.target.python.stmt_ast import Cmd
@@ -95,7 +96,7 @@ class TestExprAstNodeConstruction:
             BinOp(
                 "*", BinOp("+", Name("x"), Atom(1)), BinOp("*", Name("y"), Atom(2))
             ).source()
-            == "(x + 1) * y * 2"
+            == "(x + 1) * (y * 2)"
         )
         assert And(Name("x"), Name("y")).source() == "x and y"
         assert Or(Name("x"), Name("y")).source() == "x or y"
@@ -138,11 +139,11 @@ class TestExprAstNodeConstruction:
         assert e.expr == Name("foo")
         assert e.source() == "foo('bar', kw=42)"
 
-    # def _test_container_nodes(self):
-    #     assert expr([1, 2]) == List([Atom(1), Atom(2)])
-    #     assert expr((1, 2)) == Tuple([Atom(1), Atom(2)])
-    #     assert expr({1, 2}) == Set([Atom(1), Atom(2)])
-    #     assert expr({1: 2}) == Dict([(Atom(1), Atom(2))])
+    def test_container_nodes(self):
+        assert to_expr([1, 2]) == List([Atom(1), Atom(2)])
+        assert to_expr((1, 2)) == Tuple([Atom(1), Atom(2)])
+        assert to_expr({1, 2}) == Set([Atom(1), Atom(2)])
+        assert to_expr({1: 2}) == Dict([Atom(1), Atom(2)])
 
 
 class TestStmtNodesConstruction:
@@ -208,8 +209,8 @@ class TestWrapperObject:
         fn = unwrap(py("def", py.func, [py.x], [py("return", (2 * py.x) + 1)]))
         assert fn.source() == "def func(x):\n    return 2 * x + 1\n"
         assert fn.name.value == "func"
-        assert isinstance(fn.args, Tree)
-        assert fn.args.children[0] == Name("x")
+        assert isinstance(fn.args, Arguments)
+        assert fn.args.args.children[0].arg == Name("x")
 
 
 class TestUtilities:
@@ -225,44 +226,42 @@ class _TestHypothesis:
         assert repr(value) == to_expr(value).source()
 
 
-# class TestExprHelpers:
-#     def test_var_helper(self):
-#         assert var.x == Name(Symbol('x'))
-#
-#     def test_construct_expression_from_operators(self):
-#         # x + y
-#         expr = BinOp(Op.ADD, Name(Symbol('x')), Name(Symbol('y')))
-#         assert var.x + var.y == expr
-#
-#         # f(x)
-#         expr = Call(Name(Symbol('f')), [Name(Symbol('x'))], {})
-#         assert var.f(var.x) == expr
-#
-#     def test_construct_expression_with_atom(self):
-#         expr = BinOp(Op.ADD, Name(Symbol('x')), Atom(1))
-#         assert var.x + 1 == expr
-#
-#         expr = BinOp(Op.ADD, Atom(1), Name(Symbol('x')))
-#         assert 1 + var.x == expr
-#
-#     def test_expr_function_correctly_convert_sequence_types(self):
-#         assert as_expr([1, 2]) == List([Atom(1), Atom(2)])
-#         assert as_expr((1, 2)) == Tuple([Atom(1), Atom(2)])
-#         assert as_expr({1, 2}) == Set([Atom(1), Atom(2)])
-#         assert as_expr({1: 2}) == Dict([(Atom(1), Atom(2))])
-#
-#     def test_create_attr_access_node(self):
-#         assert attr(var.x, 'foo') == GetAttr(var.x, symb.foo)
-#
-#     def test_create_correct_signature(self):
-#         assert str(signature('x', y=1)) == '(x, /, y=Atom(1))'
-#
-#     def test_create_lambda_expression(self):
-#         assert lambd('x')[var.x + 1] == Lambda([symb.x], var.x + 1)
-#         assert lambd(var.x)[var.x + 1] == Lambda([symb.x], var.x + 1)
-#         assert lambd(x=1)[var.x + 1] == FullLambda(signature(x=1), var.x + 1)
-#
-#
+class TestExprHelpers:
+    def test_var_helper(self):
+        assert unwrap(py.x) == Name("x")
+
+    def test_construct_expression_from_operators(self):
+        expr = BinOp("+", Name("x"), Name("y"))
+        assert unwrap(py.x + py.y) == expr
+
+        expr = Call.from_args(Name("f"), Name("x"))
+        assert unwrap(py.f(py.x)) == expr
+
+    def test_construct_expression_with_atom(self):
+        expr = BinOp("+", Name("x"), Atom(1))
+        assert unwrap(py.x + 1) == expr
+
+        expr = BinOp("+", Atom(1), Name("x"))
+        assert unwrap(1 + py.x) == expr
+
+    def test_expr_function_correctly_convert_sequence_types(self):
+        assert unwrap(py([1, 2])) == List([Atom(1), Atom(2)])
+        assert unwrap(py((1, 2))) == Tuple([Atom(1), Atom(2)])
+        assert unwrap(py({1, 2})) == Set([Atom(1), Atom(2)])
+        assert unwrap(py({1: 2})) == Dict([Atom(1), Atom(2)])
+
+    def test_create_attr_access_node(self):
+        assert unwrap(py.x.foo) == GetAttr(Name("x"), "foo")
+        assert S("attr", py.x, "foo") == GetAttr(Name("x"), "foo")
+
+    def test_create_lambda_expression(self):
+        assert S("lambda", ["x"], py.x + 1).source() == "lambda x: x + 1"
+        assert S("lambda", [py.x], py.x + 1) == Lambda(
+            Arguments(args=[Name("x")]), BinOp("+", Name("x"), Atom(1))
+        )
+        assert S("lambda", [S("keyword", "x", 1)], py.x).source() == "lambda x=1: x"
+
+
 # class TestStatementHelpers:
 #     def test_blocks(self):
 #         assert while(0, body=[pass]).source() == 'while 0:\n    pass'
@@ -378,21 +377,23 @@ class _TestHypothesis:
 #         )
 #
 #
-# class TestExprPrinters:
-#     def test_source_examples(self):
-#         src = expr_source
-#         assert src(var.x + 1) == 'x + 1'
-#
-#         # Precedence
-#         assert src((var.x + 1) * 2) == '(x + 1) * 2'
-#         assert src(2 * (var.x + 1)) == '2 * (x + 1)'
-#         assert src(2 * (-var.x)) == '2 * (-x)'
-#
-#         # Associativity
-#         assert src((var.x + 1) + 2) == '(x + 1) + 2'
-#
-#         # Function calls
-#         assert src(var.f(var.x)) == "f(x)"
-#         assert src(var.f(42)) == "f(42)"
-#         assert src(var.f(var.x, opt='bar')) == "f(x, opt='bar')"
-#         assert src(var.f(opt='bar')) == "f(opt='bar')"
+
+
+class TestExprPrinters:
+    def test_source_examples(self):
+        assert src(py.x + 1) == "x + 1"
+
+        # Precedence
+        assert src((py.x + 1) * 2) == "(x + 1) * 2"
+        assert src(2 * (py.x + 1)) == "2 * (x + 1)"
+        assert src(2 * (-py.x)) == "2 * -x"
+
+        # Associativity
+        assert src((py.x + 1) + 2) == "x + 1 + 2"
+        assert src(py.x + (1 + py.y)) == "x + (1 + y)"
+
+        # Function calls
+        assert src(py.f(py.x)) == "f(x)"
+        assert src(py.f(42)) == "f(42)"
+        assert src(py.f(py.x, opt="bar")) == "f(x, opt='bar')"
+        assert src(py.f(opt="bar")) == "f(opt='bar')"

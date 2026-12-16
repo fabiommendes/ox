@@ -39,6 +39,7 @@ class NameMixin(ExprLeaf):
     def free_vars(self, include=(), exclude=()):
         xs = {self.value}
         xs.difference_update(exclude)
+        xs.update(include)
         return xs
 
 
@@ -209,22 +210,20 @@ class BlockMixin(Node, Stmt):
     class Meta:
         abstract = True
         line_end = ""
-        block_separators = ["", ""]
+        separators = ("", "")
 
     def tokens(self, ctx):
-        children = iter(self.children)
         line_end = self._meta.line_end
-
-        try:
-            first = next(children)
-            yield from first.tokens(ctx)
+        last = None
+        for child in self.children:
+            tokens = list(child.tokens(ctx))
+            if last is not None and not last.endswith("\n"):
+                yield "\n"
+            yield from tokens
             yield line_end
-        except StopIteration:
+            last = "".join(tokens) + line_end
+        if last is None:
             yield from self.tokens_empty_block(ctx)
-        for child in children:
-            yield "\n"
-            yield from child.tokens(ctx)
-            yield line_end
 
     def tokens_empty_block(self, ctx):
         """
@@ -238,15 +237,18 @@ class BlockMixin(Node, Stmt):
 
         Respect language block syntax conventions (e.g.,  Python uses semi-colon
         followed by indentation, while C-family uses braces and indentation).
+        The result always ends with a single line break.
         """
         start, end = self._meta.separators
         yield start
         yield "\n"
         ctx.indent()
-        yield from self.tokens(ctx)
+        body = "".join(self.tokens(ctx))
         ctx.dedent()
+        yield body
+        if not body.endswith("\n"):
+            yield "\n"
         yield end
-        yield "\n"
 
 
 class BodyElseMixin(StmtNode):

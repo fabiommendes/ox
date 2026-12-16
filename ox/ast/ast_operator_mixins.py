@@ -115,7 +115,7 @@ class UnaryOpMixin(ExprNode):
 
     def __init__(self, op, expr, **kwargs):
         if isinstance(op, str):
-            op = self._meta.annotations["op"].from_name(op)
+            op = self._meta.annotations["tag"].from_name(op)
         super().__init__(op, expr, **kwargs)
 
 
@@ -172,7 +172,7 @@ def binary_operator_sexpr(cls: Type["BinaryOpMixin"], op):
 
         def constructor(*args, **kwargs):
             *exprs, lhs, rhs = [to_expr(e) for e in args]
-            new = cls(lhs, rhs, **kwargs)
+            new = cls(op, lhs, rhs, **kwargs)
 
             while exprs:
                 new = cls(op, exprs.pop(), new, **kwargs)

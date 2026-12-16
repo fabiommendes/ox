@@ -15,9 +15,9 @@ BINARY_OPERATORS = MappingProxyType(
         ">>": "__rshift__",
         "-": "__sub__",
         "/": "__truediv__",
-        "&": "__and___",
-        "^ ": "__xor__",
-        "|": "__or___",
+        "&": "__and__",
+        "^": "__xor__",
+        "|": "__or__",
         "==": "__eq__",
         ">=": "__ge__",
         ">": "__gt__",
@@ -39,9 +39,9 @@ RBINARY_OPERATORS = MappingProxyType(
         ">>": "__rrshift__",
         "-": "__rsub__",
         "/": "__rtruediv__",
-        "&": "__rand___",
-        "^ ": "__rxor__",
-        "|": "__ror___",
+        "&": "__rand__",
+        "^": "__rxor__",
+        "|": "__ror__",
     }
 )
 
@@ -111,7 +111,10 @@ class WrapperMeta(type):
 
         def bin_op(wrapped, other):
             lhs: AST = unwrap(wrapped)
-            rhs = lhs._meta.coerce(unwrap(other))
+            try:
+                rhs = lhs._meta.coerce(unwrap(other))
+            except TypeError:
+                return NotImplemented
             if isinstance(rhs, lhs._meta.root):
                 return cls(fn(lhs, rhs))
             return NotImplemented
@@ -130,7 +133,10 @@ class WrapperMeta(type):
 
         def bin_op(wrapped, other):
             rhs: AST = unwrap(wrapped)
-            lhs = rhs._meta.coerce(unwrap(other))
+            try:
+                lhs = rhs._meta.coerce(unwrap(other))
+            except TypeError:
+                return NotImplemented
             return cls(fn(lhs, rhs))
 
         return bin_op
@@ -144,7 +150,7 @@ class WrapperMeta(type):
 
         def unary_op(wrapped):
             arg: AST = unwrap(wrapped)
-            return cls(fn(op, arg))
+            return cls(fn(arg))
 
         return unary_op
 
@@ -238,6 +244,7 @@ class Wrapper(metaclass=WrapperMeta):
     __ge__ = NotImplementedDescriptor()
     __le__ = NotImplementedDescriptor()
     __eq__ = NotImplementedDescriptor()
+    __ne__ = NotImplementedDescriptor()
 
     # Bitwise operators
     __or__ = NotImplementedDescriptor()
@@ -260,7 +267,16 @@ class Wrapper(metaclass=WrapperMeta):
     __getitem__ = NotImplementedDescriptor()
     __getattr__ = NotImplementedDescriptor()
     __call__ = NotImplementedDescriptor()
-    __hash__ = lambda self: hash(self.__ref)
+
+    # Operators such as == build expressions, so equality cannot be used for
+    # hashing: wrappers hash by identity, like plain objects.
+    __hash__ = object.__hash__
+
+    def __bool__(self):
+        raise TypeError(
+            "the truth value of a wrapped expression is ambiguous: == and != "
+            "build expressions. Compare unwrapped nodes instead."
+        )
 
 
 #

@@ -11,6 +11,7 @@ from ..tree import Node, Leaf
 from .ast_meta_mixin import HasMetaMixin
 from .children import make_children_class
 from .meta_attr import is_ast_type
+from .utils import AttrProperty
 from ..logging import log
 
 
@@ -145,7 +146,20 @@ def make_node_init_method(cls):
     """
     meta = cls._meta
     fn = _sexpr_init_method if meta.has_tag_field else _node_init_method
-    return fn(meta.children_fields, meta.attr_fields, {})
+    return fn(meta.children_fields, meta.attr_fields, attr_defaults(cls))
+
+
+def attr_defaults(cls) -> dict:
+    """
+    Default values of the attribute fields of a node class, declared with
+    ``attr_property(name, default)``.
+    """
+    defaults = {}
+    for field in cls._meta.attr_fields:
+        prop = getattr(cls, field, None)
+        if isinstance(prop, AttrProperty) and prop.has_default:
+            defaults[prop.attr_name] = prop.default
+    return defaults
 
 
 def _sexpr_init_method(children, attrs, defaults):
@@ -160,9 +174,7 @@ def _sexpr_init_method(children, attrs, defaults):
 
 def _node_init_method(children, attrs, defaults):
     n_children = len(children)
-    n_attrs = len(attrs)
-    n_args_max = n_children + n_attrs
-    n_args_min = n_args_max - len(defaults)
+    n_args_max = n_children + len(attrs)
 
     # TODO: init method should be created by dynamic code evaluation like
     # namedtuples. This is somewhat fragile, but it can significantly boost
@@ -170,8 +182,8 @@ def _node_init_method(children, attrs, defaults):
     def node_init(self, *args, parent=None, **kwargs):
         if len(args) > n_args_max:
             raise TypeError(f"expected at most {n_args_max} positional arguments.")
-        elif len(args) < n_args_min:
-            raise TypeError(f"expected at least {n_args_min} positional arguments.")
+        elif len(args) < n_children:
+            raise TypeError(f"expected at least {n_children} positional arguments.")
 
         self._children = self._children_class(self)
         self._parent = parent
@@ -189,6 +201,11 @@ def _node_init_method(children, attrs, defaults):
         attrs_iter = iter(attrs)
         for attr, value in zip(attrs_iter, args_iter):
             kwargs[attr] = value
+        for attr in attrs:
+            if attr not in kwargs:
+                if attr not in defaults:
+                    raise TypeError(f"missing required attribute: {attr!r}")
+                kwargs[attr] = defaults[attr]
         self._attrs = kwargs
 
     return node_init

@@ -1,8 +1,6 @@
-import itertools
-
-from .expr_ast import Name, Expr, PyAtom, Atom
+from .expr_ast import Name, Expr, PyAtom, Atom, to_expr, to_target
 from .operators import Inplace as InplaceOpEnum
-from .stmt_ast import Stmt, Cmd, Block, Assign, Inplace
+from .stmt_ast import Stmt, Cmd, BARE_COMMANDS, Block, Assign, Inplace
 from .utils import is_python_name
 from ...ast.wrapper import Wrapper, unwrap, unwrap_nested, wrap as _wrap
 
@@ -19,12 +17,12 @@ class Py(Wrapper, roots=(Expr, Stmt)):
         if isinstance(ref, Atom):
             return f"py({ref.value!r})"
         src = ref.source().strip("\n")
-        if "\n" in src:
-            it = map(repr, src.split("\n"))
-            it = itertools.chain([next(it), *("   " + x for x in it)])
-            src = ",\n".join(it)
-            return f"py[{src}]"
-        return f"py[{src!r}]"
+        lines = src.split("\n")
+        # Adjacent string literals are one string, so the repr can be evaluated
+        parts = [repr(line + "\n") for line in lines[:-1]] + [repr(lines[-1])]
+        if len(parts) == 1:
+            return f"py[{parts[0]}]"
+        return f"py[{parts[0]}\n" + "\n".join(f"   {x}" for x in parts[1:]) + "]"
 
 
 class PyMagic:
@@ -51,68 +49,208 @@ class PyMagic:
 
 
 class SMagic:
+    """
+    Create Python AST nodes using the S-Expression syntax: ``S(head, *args)``.
+
+    The head is a string (or an operator enum, node class or callable) that
+    selects the node. Arguments are nodes, wrapped nodes (``py.x``) or plain
+    Python values. Argument kinds in the table below:
+
+    * expr: any expression. A plain value is converted to a node: numbers,
+      None and strings are literals (a str is a string literal, not a name),
+      lists, tuples, sets and dicts are containers of converted values.
+    * target: an expression that is assigned or bound. A str is a name, also
+      inside tuples and lists.
+    * name: a str or a Name node.
+    * block: a list (or tuple) of statements, a Block or a single statement.
+      Strings "break", "continue" and "pass" are statements. Any other value is
+      an expression statement. None is an empty block, which prints as "pass".
+      Blocks nested in a block are merged into it.
+
+    Expressions (an operator head accepts several operands and folds them to
+    the left, except ** that folds to the right)::
+
+        head                    arguments
+        ----------------------  ----------------------------------------------
+        + - * / // % ** @       expr, expr, ... (binary). "+" and "-" with one
+        << >> & | ^             expr are unary
+        ~  not                  expr
+        and  or                 expr, expr, ... (two or more)
+        == != < <= > >=         expr, expr, ... (a chain: a < b < c)
+        is  "is not"            expr, expr, ...
+        in  "not in"            expr, expr, ...
+        compare                 expr, op, expr, op, expr, ... (mixed chain)
+        ternary                 cond, then, other
+        lambda                  params, expr
+        attr                    expr, attr name (str)
+        index                   expr, expr
+        slice                   start, stop, step (each one optional)
+        call                    func, *args, **kwargs
+        keyword                 name, expr (keyword argument)
+        star, dstar             expr (*expr and **expr in calls and containers)
+        await                   expr
+        yield                   [expr]
+        "yield from"            expr
+        :=                      target name, expr
+        tuple list set          expr, ...
+        dict                    (key, value) pairs, dicts or dstar entries
+        listcomp setcomp        expr, comp, ...
+        genexp                  expr, comp, ...
+        dictcomp                key, value, comp, ...
+        comp                    target, iter, cond, cond, ...
+        "async comp"            same as comp
+        fstring                 str with the source of a f-string literal
+        atom                    plain value, always a literal
+        name                    str
+        arguments               posonly=[...], args=[...], vararg=param,
+                                kwonly=[...], kwarg=param (all optional)
+        arg                     name, default=None, annotation=None
+        as                      expr, target (with-item or alias pair)
+
+    Parameters of "def" and "lambda" are a list in source order: a str or Name
+    is a parameter, "x=v" is given by keyword nodes (S("keyword", "x", v)) or by
+    keyword arguments, "/" marks the previous parameters as positional-only,
+    "*" or "*args" start the keyword-only parameters and "**kwargs" is last. Use
+    "arg" and "arguments" for annotations. The result is an Arguments node,
+    which "def" and "lambda" also accept.
+
+    Statements::
+
+        head                    arguments
+        ----------------------  ----------------------------------------------
+        do                      stmt, ... (a block)
+        pass break continue     none (a str alone is also accepted)
+        return                  [expr]
+        raise                   [exc, [cause]]
+        assert                  test, [msg]
+        del                     target, ...
+        global nonlocal         name, ...
+        =                       target, ..., expr (a = b = expr)
+        += -= *= /= //= %=      target, expr
+        @= **= <<= >>= &= |= ^=
+        annassign               target, annotation, [expr]
+        let                     see SMagic.let
+        if                      cond, block, [else block]
+        while                   cond, block, [else block]
+        for  "async for"        target, iter, block, [else block]
+        with  "async with"      items, block (item: expr, as(expr, target))
+        try  "try*"             block, [handlers], [else block], [finally block]
+        except                  [type], [name], block
+        def  "async def"        name, params, block, annotation=, decorators=
+        class                   name, bases, block, keywords={}, decorators=
+        match                   subject, case, case, ...
+        case                    pattern, block, guard=None
+        import                  name, ... (name: "a.b", dict, or (name, asname))
+        "import from"           module, name, ..., level=0 ("*" is a name)
+        alias                   name, [asname]
+        type                    name, expr (type parameters are not supported)
+
+    Patterns (a str is a capture, "_" is the wildcard, a list is a sequence
+    and any other value or expression is a value pattern)::
+
+        head                    arguments
+        ----------------------  ----------------------------------------------
+        "pattern value"         expr (literal, signed or complex number, dotted
+                                name, None, True or False)
+        "pattern as"            [pattern], [name] (capture, wildcard or "as")
+        "pattern or"            pattern, pattern, ...
+        "pattern seq"           pattern, ... (printed with brackets)
+        "pattern star"          [name] (*name or *_)
+        "pattern map"           (key, pattern), ..., rest=None
+        "pattern class"         cls, pattern, ..., name=pattern, ...
+
+    A str alone, without other arguments, is a statement if it is one of
+    "break", "continue", "pass", "return", "raise", "yield" or "do", which are
+    the heads that take no arguments. Any other str alone is a string literal.
+    Use S("atom", "pass") for a string literal with those values.
+    """
+
     def __call__(*args, parse=False, **kwargs):
         """
         Create a Python AST node using the S-Expression syntax.
         """
         self, head, *args = args
-
-        # Single values
-        if not args and not kwargs and not parse:
-            return self._wrap_simple(head)
-        elif parse:
+        if parse:
             raise NotImplementedError(head)
 
+        # Single values
+        if not args and not kwargs:
+            return self._wrap_simple(head)
+
         # S-Expr constructors
-        args = map(unwrap_nested, args)
+        args = [unwrap_nested(x) for x in args]
         kwargs = {k: unwrap_nested(v) for k, v in kwargs.items()}
         try:
             constructor = sexpr_map[head]
-            return constructor(*args, **kwargs)
-        except KeyError as exc:
+        except KeyError, TypeError:
             if callable(head):
                 return head(*args, **kwargs)
-            raise ValueError(f"invalid S-Expr head: {head!r}") from exc
+            raise ValueError(f"invalid S-Expr head: {head!r}") from None
+        return constructor(*args, **kwargs)
 
     def _wrap_simple(self, obj):
-        if isinstance(obj, PyAtom):
+        if isinstance(obj, str) and obj in STANDALONE_HEADS:
+            return sexpr_map[obj]()
+        elif isinstance(obj, PyAtom):
             return Atom(obj)
         elif isinstance(obj, (list, tuple, dict, set)):
-            return to_expr(obj)
+            return to_expr(unwrap_nested(obj))
         elif isinstance(obj, Wrapper):
             return self(unwrap(obj))
         elif isinstance(obj, (Expr, Stmt)):
             return obj
+        raise TypeError(f"cannot convert {type(obj).__name__} to a node")
 
     @staticmethod
     def let(*args, **kwargs):
-        if len(args) == 1:
-            kwargs = {**args[0], **kwargs}
-        elif len(args) == 2:
+        """
+        Create assignments. It accepts these forms:
+
+        let(target, expr):
+            ``target = expr``
+        let(target, op, expr):
+            ``target op expr``, where op is "=" or an inplace operator ("+=").
+        let(name=expr, ...):
+            One assignment for each keyword argument, in a block if there are
+            many.
+        let({name: expr, ...}):
+            Like the keyword form, with a dictionary.
+        let():
+            A pass statement.
+        """
+        if len(args) == 2 and not kwargs:
             lhs, rhs = args
-            return Assign(to_expr(lhs), to_expr(rhs))
-        elif len(args) == 2:
+            return Assign(lhs, rhs)
+        elif len(args) == 3 and not kwargs:
             lhs, op, rhs = args
             if op == "=":
                 return S.let(lhs, rhs)
             op = InplaceOpEnum.from_name(op)
-            return Inplace(op, to_expr(lhs), to_expr(rhs))
-        elif len(args) != 0:
+            return Inplace(op, to_target(lhs), to_expr(rhs))
+        elif len(args) > 1:
             raise TypeError("accept at most 3 positional arguments.")
+        elif len(args) == 1:
+            kwargs = {**args[0], **kwargs}
 
         if len(kwargs) == 0:
             return Cmd.Pass()
         elif len(kwargs) == 1:
             k, v = next(iter(kwargs.items()))
-            return S.let(Name(k), v)
+            return Assign(Name(k), v)
         else:
-            return Block([S.let(Name(k), v) for k, v in kwargs.items()])
+            return Block([Assign(Name(k), v) for k, v in kwargs.items()])
 
 
 expr_meta = Expr._meta
 stmt_meta = Stmt._meta
-sexpr_map = {**expr_meta.sexpr_symbol_map, **stmt_meta.sexpr_symbol_map}
-to_expr = expr_meta.coerce
-to_stmt = stmt_meta.coerce
+sexpr_map = {
+    **expr_meta.sexpr_symbol_map,
+    **stmt_meta.sexpr_symbol_map,
+    "let": SMagic.let,
+    "atom": Atom,
+    "name": Name,
+}
+#: Heads whose constructor takes no arguments: a str alone is a statement.
+STANDALONE_HEADS = frozenset((*BARE_COMMANDS, "return", "raise", "yield", "do"))
 py = PyMagic()
 S = SMagic()

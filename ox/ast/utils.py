@@ -72,22 +72,43 @@ def get_renderer(template):
     return renderer_fallback
 
 
-def attr_property(name, default=None, readonly=False):
+class AttrProperty(property):
+    """
+    Property that exposes an item of the ``attrs`` mapping of a node.
+
+    The node constructor reads ``has_default`` and ``default`` to fill missing
+    attributes.
+    """
+
+    attr_name: str
+    has_default: bool
+    default: object
+
+
+_NO_DEFAULT = object()
+
+
+def attr_property(name, default=_NO_DEFAULT, readonly=False):
     """
     Expose an attribute as a property.
-    """
 
-    @property
-    def prop(self):
+    If a default is given, the attribute is optional in the node constructor
+    and reads as the default when it is not set.
+    """
+    has_default = default is not _NO_DEFAULT
+    if not has_default:
+        default = None
+
+    def getter(self):
         return self.attrs.get(name, default)
 
-    if readonly:
-        return prop
+    def setter(self, value):
+        self.attrs[name] = value
 
-    @prop.setter
-    def prop(self, value):
-        self.attr[name] = value
-
+    prop = AttrProperty(getter, None if readonly else setter)
+    prop.attr_name = name
+    prop.has_default = has_default
+    prop.default = default
     return prop
 
 

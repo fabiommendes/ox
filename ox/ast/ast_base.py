@@ -22,6 +22,20 @@ class Tree(SExpr):
     _meta: Meta
     _leaf_class = Token
 
+    def static_value(self) -> Maybe:
+        """
+        A tree is a list of nodes, which has no static value.
+        """
+        return Nothing
+
+    def simplify(self):
+        """
+        Return a copy of the tree with all children simplified.
+        """
+        new = type(self)(self.tag, [child.simplify() for child in self.children])
+        new.attrs = dict(self._attrs)
+        return new
+
 
 class AST(HasMetaMixin, NodeOrLeaf, metaclass=ASTMeta):
     """

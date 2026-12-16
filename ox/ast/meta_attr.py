@@ -189,6 +189,13 @@ class Meta:
         Init custom attributes.
         """
 
+        # Create coerce function for root nodes. It must exist before the S-Expr
+        # constructors, which bind to it.
+        if self.is_root:
+            self.coerce = self.coerce_function()
+        else:
+            self.coerce = self.root_meta.coerce
+
         # Construct sexpr symbol map from classmethod.
         sexpr_map = self.type._meta_sexpr_symbol_map()
         for k, v in sexpr_map.items():
@@ -196,12 +203,6 @@ class Meta:
                 self.sexpr_symbol_map[k] = v
             else:
                 log.debug(f"repeated S-Expr constructor: {k}")
-
-        # Create coerce function for root nodes
-        if self.is_root:
-            self.coerce = self.coerce_function()
-        else:
-            self.coerce = self.root_meta.coerce
 
     def coerce_function(self):
         """

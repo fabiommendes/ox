@@ -2,6 +2,25 @@ import operator as op
 
 from ... import operators as base
 
+# Precedence levels of Python expressions. Higher values bind tighter.
+PRECEDENCE_LAMBDA = 0
+PRECEDENCE_TERNARY = 1
+PRECEDENCE_OR = 2
+PRECEDENCE_AND = 3
+PRECEDENCE_NOT = 4
+PRECEDENCE_COMPARE = 5
+PRECEDENCE_BIT_OR = 6
+PRECEDENCE_BIT_XOR = 7
+PRECEDENCE_BIT_AND = 8
+PRECEDENCE_SHIFT = 9
+PRECEDENCE_ADD = 10
+PRECEDENCE_MUL = 11
+PRECEDENCE_UNARY = 12
+PRECEDENCE_POW = 13
+PRECEDENCE_AWAIT = 14
+PRECEDENCE_PRIMARY = 15  # call, subscript, attribute
+PRECEDENCE_ATOM = 16
+
 
 class BinaryOp(base.BinaryOp):
     """
@@ -10,12 +29,8 @@ class BinaryOp(base.BinaryOp):
 
     # By inverse order of precedence
 
-    # Tests
-    # We omit the ternary if statement (x if cond else y), which has the lowest
-    # precedence, and the boolean negation (not x), which has the highest
-    # precedence of short-circuit operators
-    OR_ = "or"
-    AND_ = "and"
+    # Short-circuit "and" and "or", the "not" prefix, the comparisons and the
+    # ternary "if" have their own nodes. See the PRECEDENCE_* constants.
 
     # Bitwise
     OR = "|"
@@ -38,32 +53,28 @@ class BinaryOp(base.BinaryOp):
     @classmethod
     def precedence_mapping(cls):
         return {
-            cls.OR_: 1,
-            cls.AND_: 2,
             # Bitwise
-            cls.OR: 4,
-            cls.XOR: 5,
-            cls.AND: 6,
-            cls.RSHIFT: 7,
-            cls.LSHIFT: 7,
+            cls.OR: PRECEDENCE_BIT_OR,
+            cls.XOR: PRECEDENCE_BIT_XOR,
+            cls.AND: PRECEDENCE_BIT_AND,
+            cls.RSHIFT: PRECEDENCE_SHIFT,
+            cls.LSHIFT: PRECEDENCE_SHIFT,
             # Plus ops
-            cls.ADD: 8,
-            cls.SUB: 8,
+            cls.ADD: PRECEDENCE_ADD,
+            cls.SUB: PRECEDENCE_ADD,
             # Mul ops
-            cls.MUL: 9,
-            cls.TRUEDIV: 9,
-            cls.MATMUL: 9,
-            cls.MOD: 9,
-            cls.FLOORDIV: 9,
+            cls.MUL: PRECEDENCE_MUL,
+            cls.TRUEDIV: PRECEDENCE_MUL,
+            cls.MATMUL: PRECEDENCE_MUL,
+            cls.MOD: PRECEDENCE_MUL,
+            cls.FLOORDIV: PRECEDENCE_MUL,
             # Power
-            cls.POW: 10,
+            cls.POW: PRECEDENCE_POW,
         }
 
     @classmethod
     def function_mapping(cls):
         return {
-            cls.OR_: lambda x, y: x or y,
-            cls.AND_: lambda x, y: x and y,
             # Bitwise
             cls.OR: lambda x, y: x | y,
             cls.XOR: op.xor,
@@ -85,7 +96,7 @@ class BinaryOp(base.BinaryOp):
 
     @classmethod
     def right_associative_set(cls):
-        return {cls.POW, cls.OR_, cls.AND_}
+        return {cls.POW}
 
 
 class ComparisonOp(base.BinaryOp):
@@ -106,7 +117,7 @@ class ComparisonOp(base.BinaryOp):
 
     @property
     def precedence_level(self):
-        return 3
+        return PRECEDENCE_COMPARE
 
     @classmethod
     def function_mapping(cls):
@@ -133,6 +144,10 @@ class UnaryOp(base.Op):
     POS = "+"
     NEG = "-"
     NOT = "~"
+
+    @property
+    def precedence_level(self):
+        return PRECEDENCE_NOT if self is UnaryOp.NOT_ else PRECEDENCE_UNARY
 
 
 class Inplace(base.Op):

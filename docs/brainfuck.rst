@@ -241,8 +241,7 @@ from getch import getche as getchar
 def main():
     tape = [0] * 30000
     ptr = 0
-<BLANKLINE>
-if False:
+if __name__ == '__main__':
     main()
     x = 42
     del x
@@ -270,7 +269,6 @@ while tape[ptr]:
     ptr += 1
     tape[ptr] = (tape[ptr] + 1) % 256
     ptr -= 1
-<BLANKLINE>
 ptr += 1
 
 That looks nice :)
