@@ -1,5 +1,6 @@
 from .expr_ast import Name, Expr, PyAtom, Atom, to_expr, to_target
 from .operators import Inplace as InplaceOpEnum
+from .parser import parse as _parse
 from .stmt_ast import Stmt, Cmd, BARE_COMMANDS, Block, Assign, Inplace
 from .utils import is_python_name
 from ...ast.wrapper import Wrapper, unwrap, unwrap_nested, wrap as _wrap
@@ -38,12 +39,31 @@ class PyMagic:
     def __getattr__(self, item):
         return wrap(Name(item))
 
+    def parse(self, source, /, **values):
+        """
+        Parse Python source into a wrapped node. ``py[source]`` is the same
+        without values.
+
+        The node is an expression, a statement or, for many statements, a Block.
+        Each ``$name`` placeholder takes the value of the keyword argument
+        ``name``: a node, a wrapped node or a plain value. Where the code needs
+        a name (after a dot, the name of a function or a parameter, an
+        assignment target) a str is a name. See ox.target.python.parser.
+
+        Note that ``py.parse`` is a method: use ``py['parse']`` for a name.
+
+        Examples:
+            >>> py.parse('$x = $y + 1', x='z', y=py.w)
+            py['z = w + 1']
+        """
+        return wrap(_parse(source, **{k: unwrap_nested(v) for k, v in values.items()}))
+
     def __getitem__(self, item):
         if isinstance(item, str):
             if is_python_name(item):
                 return wrap(Name(item))
             else:
-                return self(item, parse=True)
+                return self.parse(item)
         cls = type(item).__name__
         raise TypeError(f"invalid index type: {cls}")
 
@@ -136,14 +156,26 @@ class SMagic:
         with  "async with"      items, block (item: expr, as(expr, target))
         try  "try*"             block, [handlers], [else block], [finally block]
         except                  [type], [name], block
-        def  "async def"        name, params, block, annotation=, decorators=
-        class                   name, bases, block, keywords={}, decorators=
+        def  "async def"        name, params, block, annotation=, decorators=,
+                                type_params=[...]
+        class                   name, bases, block, keywords={}, decorators=,
+                                type_params=[...]
         match                   subject, case, case, ...
         case                    pattern, block, guard=None
         import                  name, ... (name: "a.b", dict, or (name, asname))
         "import from"           module, name, ..., level=0 ("*" is a name)
         alias                   name, [asname]
-        type                    name, expr (type parameters are not supported)
+        type                    name, expr, type_params=[...]
+
+    The type parameters (PEP 695 and 696) of "def", "class" and "type" are a
+    list of type parameter nodes. A str is a type variable without bound::
+
+        head                    arguments
+        ----------------------  ----------------------------------------------
+        typevar                 name, bound=None, default=None (constraints are
+                                a tuple)
+        typevartuple            name, default=None
+        paramspec               name, default=None
 
     Patterns (a str is a capture, "_" is the wildcard, a list is a sequence
     and any other value or expression is a value pattern)::
@@ -163,15 +195,30 @@ class SMagic:
     "break", "continue", "pass", "return", "raise", "yield" or "do", which are
     the heads that take no arguments. Any other str alone is a string literal.
     Use S("atom", "pass") for a string literal with those values.
+
+    Python source is also a node. With ``parse=True``, the head is the source
+    and the keyword arguments are the values of its ``$name`` placeholders::
+
+        S("x + 1", parse=True)              # the expression x + 1
+        S("$x = 1", parse=True, x="y")      # y = 1
+
+    The result is an expression, a statement or, for several statements, a
+    block. See ox.target.python.parser.
     """
 
     def __call__(*args, parse=False, **kwargs):
         """
         Create a Python AST node using the S-Expression syntax.
+
+        With ``parse=True``, the head is Python source code and the keyword
+        arguments are the values of its ``$name`` placeholders: ``S("$x + 1",
+        parse=True, x=2)``.
         """
         self, head, *args = args
         if parse:
-            raise NotImplementedError(head)
+            if args:
+                raise TypeError("parse=True takes the source as its only argument")
+            return _parse(head, **{k: unwrap_nested(v) for k, v in kwargs.items()})
 
         # Single values
         if not args and not kwargs:

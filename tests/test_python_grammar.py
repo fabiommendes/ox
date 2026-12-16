@@ -369,7 +369,8 @@ POSITIVE = {
         "for match in case: pass", "with match as case: pass", "del match, case, type",
         "global match", "x = match  # comment:", "x = {match: case}", "x = {1: match}",
         "match[x]: int = 1", "type.x: int", "matches = 1", "matcher(x)", "types = 1",
-        "casey = 1", "if match: pass", "x = notx", "isa = 1", "inb = 1", "iffy = 1",
+        "match = f(\n    1,\n)", "case = f(\n    1,\n)", "match = [\n    1,\n]",
+        "match, case = (\n    1, 2)", "casey = 1", "if match: pass", "x = notx", "isa = 1", "inb = 1", "iffy = 1",
         "forx = 1", "lambdas = 1", "asyncio.run(x)", "awaiting = 1", "None_ = 1", "Truex = 1",
         "yields = 1", "elsewhere = 1", "orb = andb or ora", "asx = 1", "delta = 1", "passed = 1", "print(type)\nprint(match)",
         "x = [\n    match,\n    case,\n    type,\n]",
@@ -398,6 +399,13 @@ POSITIVE = {
         "match x:\n    case [_, _]:\n        pass",
         "match x:\n    case [*_]:\n        pass",
         "match x:\n    case y if y > 0:\n        pass",
+        "match (a,\n       b):\n    case 1:\n        pass",
+        "match x:\n    case (1,\n          2):\n        pass",
+        "match {\n    1: 2}:\n    case {1: 2}:\n        pass",
+        "match x:\n    case (\n        1,\n        2,\n    ):\n        pass",
+        "match x:\n    case {\n        'k': v,\n    }:\n        pass",
+        "match x:\n    case Point(x=1,\n          y=2):\n        pass",
+        "match x:\n    case [  # comment\n        1,\n    ]:\n        pass",
         "match x:\n    case (1 | 2) as n:\n        pass",
         "match x:\n    case [1, 2] as pair:\n        pass",
         "match x:\n    case a, b:\n        pass",
@@ -713,9 +721,6 @@ LIMITATIONS = [
     "f'{x['a']}'",
     'f"{f"{x}"}"',
     'f"{"a" if b else "c"}"',
-    "match (a,\n       b):\n    case 1:\n        pass",
-    "match x:\n    case (1,\n          2):\n        pass",
-    "match {\n    1: 2}:\n    case {1: 2}:\n        pass",
 ]
 
 

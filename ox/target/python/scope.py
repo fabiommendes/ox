@@ -20,6 +20,7 @@ from .expr_ast import (
     Walrus,
 )
 from .pattern_ast import MatchAs, MatchStar, MatchMapping, MatchClass
+from .type_param_ast import TypeParam
 from .stmt_ast import (
     Function,
     ClassDef,
@@ -34,6 +35,7 @@ from .stmt_ast import (
     Del,
     Global,
     Nonlocal,
+    TypeAlias,
 )
 
 __all__ = ["Names", "analyze", "free_names"]
@@ -43,14 +45,19 @@ class Names:
     """
     Names read (loads), bound (binds) and declared global or nonlocal
     (declared) in a node.
+
+    The walrus names are the ones bound by assignment expressions. They are
+    also in binds, but a comprehension does not keep them: they belong to the
+    scope that contains it.
     """
 
-    __slots__ = ("loads", "binds", "declared")
+    __slots__ = ("loads", "binds", "declared", "walrus")
 
     def __init__(self):
         self.loads = set()
         self.binds = set()
         self.declared = set()
+        self.walrus = set()
 
     @property
     def free(self) -> set:
@@ -91,6 +98,12 @@ def _store(target, names: Names):
         _visit(target, names)
 
 
+def _bound_names(target) -> set:
+    names = Names()
+    _store(target, names)
+    return names.binds
+
+
 def _visit_all(nodes, names: Names):
     for node in nodes:
         _visit(node, names)
@@ -105,6 +118,24 @@ def _parameters(args: Arguments, names: Names):
         _visit(param.annotation, names)
 
 
+def _type_names(node) -> set:
+    """
+    Names declared by the type parameters of a function, class or type alias.
+    """
+    return {p.name.value for p in node.type_params.children}
+
+
+def _annotation_scope(names: Names, local: set, nodes):
+    """
+    Names read by nodes evaluated in the scope of the type parameters: bounds,
+    defaults, annotations, bases and the value of an alias. The names of the
+    type parameters are local to it.
+    """
+    inner = Names()
+    _visit_all(nodes, inner)
+    names.loads |= inner.loads - local
+
+
 def _scope(names: Names, inner: Names, local=()):
     """
     Add to names the free names of a nested scope.
@@ -117,16 +148,34 @@ def _visit(node, names: Names):
         names.loads.add(node.value)
     elif isinstance(node, Function):
         _visit_all(node.decorators.children, names)
-        _parameters(node.args, names)
-        _visit(node.annotation, names)
+        # Defaults are evaluated outside the scope of the type parameters
+        local = _type_names(node)
+        params = node.args.all_params
+        _visit_all([p.default for p in params], names)
+        _annotation_scope(
+            names,
+            local,
+            [*node.type_params.children, *(p.annotation for p in params)]
+            + [node.annotation],
+        )
         names.binds.add(node.name.value)
-        params = {p.name for p in node.args.all_params}
-        _scope(names, analyze(node.body), params)
+        _scope(names, analyze(node.body), {p.name for p in params} | local)
     elif isinstance(node, ClassDef):
         _visit_all(node.decorators.children, names)
-        _visit_all(node.bases.children, names)
+        local = _type_names(node)
+        _annotation_scope(
+            names, local, [*node.type_params.children, *node.bases.children]
+        )
         names.binds.add(node.name.value)
-        _scope(names, analyze(node.body))
+        _scope(names, analyze(node.body), local)
+    elif isinstance(node, TypeAlias):
+        names.binds.add(node.name.value)
+        local = _type_names(node)
+        _annotation_scope(names, local, [*node.type_params.children, node.value])
+    elif isinstance(node, TypeParam):
+        _visit(node.default, names)
+        if hasattr(node, "bound"):
+            _visit(node.bound, names)
     elif isinstance(node, Lambda):
         _parameters(node.args, names)
         params = {p.name for p in node.args.all_params}
@@ -140,6 +189,7 @@ def _visit(node, names: Names):
         _visit(node.annotation, names)
     elif isinstance(node, Walrus):
         _store(node.target, names)
+        names.walrus.update(_bound_names(node.target))
         _visit(node.value, names)
     elif isinstance(node, Assign):
         for target in node.targets.children:
@@ -197,7 +247,9 @@ def _visit(node, names: Names):
 def _comprehension(node, names: Names):
     """
     The first iterable is evaluated in the outer scope. The remaining parts are
-    evaluated in a scope that binds the targets.
+    evaluated in a scope that binds the targets. A name bound by an assignment
+    expression is bound in the enclosing scope instead: ``[w := q for i in it]``
+    binds w there.
     """
     inner = Names()
     for i, generator in enumerate(node.generators.children):
@@ -209,4 +261,7 @@ def _comprehension(node, names: Names):
         _visit(node.value, inner)
     else:
         _visit(node.elt, inner)
+    inner.binds -= inner.walrus
     _scope(names, inner)
+    names.binds |= inner.walrus
+    names.walrus |= inner.walrus

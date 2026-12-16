@@ -22,6 +22,7 @@ from .expr_ast import (
     STAR_MARKER,
 )
 from .pattern_ast import Pattern, to_pattern
+from .type_param_ast import to_type_params, type_params_tokens
 from .utils import Cmd as CmdEnum, check_python_name
 from ... import ast
 from ...ast import Stmt as StmtBase
@@ -588,15 +589,20 @@ class ImportFrom(StmtNode):
 
 class TypeAlias(StmtNode):
     """
-    Type alias statement: type <name> = <value>. Type parameters are not
-    supported.
+    Type alias statement: type <name>[<type_params>] = <value>.
+
+    The type parameters are a list of TypeVarDef, TypeVarTupleDef and
+    ParamSpecDef nodes (a str is a type variable). It is empty by default.
     """
 
     name: Name
     value: Expr
+    type_params: Tree
 
-    def __init__(self, name, value, **kwargs):
-        super().__init__(to_name(name), to_expr(value), **kwargs)
+    def __init__(self, name, value, type_params=None, **kwargs):
+        super().__init__(
+            to_name(name), to_expr(value), to_type_params(type_params), **kwargs
+        )
 
     @classmethod
     def _meta_sexpr_symbol_map(cls) -> dict:
@@ -606,6 +612,7 @@ class TypeAlias(StmtNode):
         yield ctx.start_line()
         yield "type "
         yield from self.name.tokens(ctx)
+        yield from type_params_tokens(self.type_params, ctx)
         yield " = "
         yield from self.value.tokens(ctx)
 
@@ -661,7 +668,9 @@ class Function(StmtNode):
 
     The arguments are an Arguments node. The constructor also accepts a Tree of
     parameters or a list of parameter specifications (see Arguments.from_spec).
-    The annotation of the return is Void if absent.
+    The annotation of the return is Void if absent. The type parameters
+    (PEP 695) are a list of TypeVarDef, TypeVarTupleDef and ParamSpecDef nodes,
+    empty by default.
     """
 
     name: Name
@@ -669,6 +678,7 @@ class Function(StmtNode):
     body: Block
     annotation: Expr
     decorators: Tree
+    type_params: Tree
     is_async: bool = attr_property("is_async", False)
 
     @classmethod
@@ -689,6 +699,7 @@ class Function(StmtNode):
         annotation=None,
         decorators=None,
         is_async=False,
+        type_params=None,
         **kwargs,
     ):
         super().__init__(
@@ -697,6 +708,7 @@ class Function(StmtNode):
             to_block(body),
             to_expr_or_none(annotation),
             _decorators(decorators),
+            to_type_params(type_params),
             is_async=is_async,
             **kwargs,
         )
@@ -706,6 +718,7 @@ class Function(StmtNode):
         yield ctx.start_line()
         yield "async def " if self.is_async else "def "
         yield from self.name.tokens(ctx)
+        yield from type_params_tokens(self.type_params, ctx)
         yield "("
         yield from self.args.tokens(ctx)
         yield ")"
@@ -717,18 +730,23 @@ class Function(StmtNode):
 
 class ClassDef(StmtNode):
     """
-    A class definition: class <name>(<bases>): <body>
+    A class definition: class <name>[<type_params>](<bases>): <body>
 
     Bases are the elements of the argument list: expressions, Starred
-    expressions and Keyword arguments (like the metaclass).
+    expressions and Keyword arguments (like the metaclass). The type parameters
+    (PEP 695) are a list of TypeVarDef, TypeVarTupleDef and ParamSpecDef nodes,
+    empty by default.
     """
 
     name: Name
     bases: Tree
     body: Block
     decorators: Tree
+    type_params: Tree
 
-    def __init__(self, name, bases=(), body=None, decorators=None, **kwargs):
+    def __init__(
+        self, name, bases=(), body=None, decorators=None, type_params=None, **kwargs
+    ):
         bases = [
             Name(b) if isinstance(b, str) and not STAR_MARKER.match(b) else b
             for b in bases or ()
@@ -738,6 +756,7 @@ class ClassDef(StmtNode):
             Tree("bases", list(generate_call_args(*bases))),
             to_block(body),
             _decorators(decorators),
+            to_type_params(type_params),
             **kwargs,
         )
 
@@ -754,6 +773,7 @@ class ClassDef(StmtNode):
         yield ctx.start_line()
         yield "class "
         yield from self.name.tokens(ctx)
+        yield from type_params_tokens(self.type_params, ctx)
         if self.bases.children:
             yield "("
             yield from intersperse(", ", [b.tokens(ctx) for b in self.bases.children])

@@ -19,14 +19,16 @@
 // Known limitations (the grammar rejects valid Python):
 //  - Strings are opaque tokens. A f-string or t-string that reuses its own
 //    quote inside a replacement field (allowed since 3.12) does not lex.
-//  - A `match` or `case` header must fit on a single line: the lexer takes
-//    `match` as a keyword only if the line ends in a colon, and `case` only if
-//    the line has a colon after something that can start a pattern.
-//    A line `case(f({1: 2}))` or a `match` line ending in a colon that is
-//    really an expression is misread as a header.
+//  - The lexer takes `match` and `case` as keywords by looking at the rest of
+//    their line, so a header that spans lines must have its first line end in a
+//    comma or an opening bracket after a space (`case (`, `match (a,`). The
+//    first line of `case Point(x=1,\n y=2):` is fine, but `case 1 | 2 |\n` is
+//    not valid Python anyway. A line `case(f({1: 2}))`, a `match` line ending in
+//    a colon, or a line `match (` that is really an expression is misread
+//    as a header.
 //
 // Known over-acceptance (the grammar accepts invalid Python; the later
-// transformer or compile step must reject it):
+// transformer or compile step must reject it, as ox.target.python.parser does):
 //  - Targets are not checked: `1 = x`, `f() += 1`, `for x + 1 in y`, `del 1`.
 //  - Argument and parameter order: `f(a=1, b)`, `f(**k, *a)`, `def f(a=1, b)`.
 //  - A keyword glued to an operand is split: `a inb` reads as `a in b`.
@@ -316,9 +318,11 @@ NAME        : /(?!(?:False|None|True|and|as|assert|async|await|break|class|conti
 PLACEHOLDER : /\$(?!\d)\w+/
 
 // Soft keywords. The lookahead keeps `match(x)`, `case = 1` and `type(x)`
-// working as ordinary names. These beat NAME through their priority.
-_MATCH.2    : /match\b(?=[^\n#]*:[ \t]*(?:#[^\n]*)?(?:\r?\n|\Z))/
-_CASE.2   : /case\b(?=[ \t]*[^\s=+\/%@&^|<>!~.,;:)\]}#][^\n]*:)/
+// working as ordinary names. These beat NAME through their priority. A header
+// that continues on the next line is recognized by a line that ends in a comma
+// or an opening bracket after a space, as in `case (` or `match (a,`.
+_MATCH.2    : /match\b(?=[^\n#]*:[ \t]*(?:#[^\n]*)?(?:\r?\n|\Z)|[ \t]+(?![\s=+\/%@&^|<>!~.,;:)\]}#])[^\n#]*[,(\[{][ \t]*(?:#[^\n]*)?(?:\r?\n|\Z))/
+_CASE.2     : /case\b(?=[ \t]*[^\s=+\/%@&^|<>!~.,;:)\]}#][^\n]*:|[ \t]+(?![\s=+\/%@&^|<>!~.,;:)\]}#])[^\n#]*[,(\[{][ \t]*(?:#[^\n]*)?(?:\r?\n|\Z))/
 _TYPE.2   : /type(?=[ \t]+\$?[^\W\d]\w*[ \t]*[=\[])/
 
 // String prefixes: r, u, b, f, t and the valid two letter combinations, in any case.
