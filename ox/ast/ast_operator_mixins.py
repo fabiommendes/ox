@@ -1,7 +1,7 @@
 from functools import lru_cache
 from typing import Type
 
-from sidekick import alias
+from operator import attrgetter
 from .ast_core import ExprNode, Expr
 from ..operators import Op, BinaryOp
 
@@ -23,7 +23,7 @@ class BinaryOpMixin(ExprNode):
     lhs: Expr
     rhs: Expr
 
-    op = alias("_tag")
+    op = property(attrgetter("_tag"))
     operators = BinaryOp
     precedence_level = property(lambda self: self.op.precedence_level)
 
@@ -78,7 +78,7 @@ class UnaryOpMixin(ExprNode):
     tag: Op
     expr: Expr
 
-    op = alias("_tag")
+    op = property(attrgetter("_tag"))
 
     class Meta:
         abstract = True
@@ -115,7 +115,7 @@ class UnaryOpMixin(ExprNode):
 
     def __init__(self, op, expr, **kwargs):
         if isinstance(op, str):
-            op = self._meta.annotations["op"].from_name(op)
+            op = self._meta.annotations["tag"].from_name(op)
         super().__init__(op, expr, **kwargs)
 
 
@@ -172,7 +172,7 @@ def binary_operator_sexpr(cls: Type["BinaryOpMixin"], op):
 
         def constructor(*args, **kwargs):
             *exprs, lhs, rhs = [to_expr(e) for e in args]
-            new = cls(lhs, rhs, **kwargs)
+            new = cls(op, lhs, rhs, **kwargs)
 
             while exprs:
                 new = cls(op, exprs.pop(), new, **kwargs)

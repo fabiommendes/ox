@@ -1,10 +1,35 @@
+from keyword import iskeyword
+
 import pytest
 from hypothesis import given
 from hypothesis import strategies as st
 
 from ox.ast import Expr, ExprNode, AtomMixin
-from sidekick.hypothesis.tree import kwargs
-from sidekick.tree import Leaf, Node, SExprBase
+from ox.tree import Leaf, Node, SExprBase
+
+atoms = st.one_of(
+    st.booleans(),
+    st.text(),
+    st.floats(),
+    st.integers(),
+    st.none(),
+    st.binary(),
+    st.just(...),
+    st.complex_numbers(),
+)
+
+
+def kwargs(values=atoms, *, allow_private=True, exclude=()):
+    """
+    Dictionaries that represent valid keyword arguments.
+    """
+    regex = r"[^\d\W]\w*" if allow_private else r"[^\d\W_]\w*"
+    names = (
+        st.from_regex(regex, fullmatch=True, alphabet=st.characters(codec="ascii"))
+        .filter(lambda x: not iskeyword(x))
+        .filter(lambda x: x not in set(exclude))
+    )
+    return st.lists(st.tuples(names, values)).map(dict)
 
 
 #

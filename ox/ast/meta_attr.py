@@ -1,10 +1,9 @@
 import inspect
 from enum import Enum
-from functools import singledispatch
+from functools import cached_property, singledispatch
 from typing import Optional, Type, Dict, Callable, Union, Tuple
 
-from sidekick import lazy
-from sidekick.tree import Leaf, Node, NodeOrLeaf
+from ..tree import Leaf, Node, NodeOrLeaf
 from .ast_meta_mixin import HasMetaMixin, META_ARGUMENTS
 from .wrapper import Wrapper, unwrap
 from ..logging import log
@@ -26,14 +25,14 @@ class Meta:
     # Derived attributes
     root_name = property(lambda self: self.root_meta.type.__name__)
 
-    @lazy
+    @cached_property
     def has_tag_field(self):
         """
         Return True if first field is 'tag'.
         """
         return self.fields and self.fields[0] == "tag"
 
-    @lazy
+    @cached_property
     def children_fields(self) -> Tuple[str, ...]:
         """
         Tuple of fields associated with child nodes.
@@ -52,7 +51,7 @@ class Meta:
             )
         return tuple(fields)
 
-    @lazy
+    @cached_property
     def attr_fields(self) -> Tuple[str, ...]:
         """
         Tuple of fields that are expected (sometimes even required) attributes.
@@ -61,7 +60,7 @@ class Meta:
         attrs = tuple(f for f in self.fields if f not in children)
         return attrs[1:] if attrs and attrs[0] == "tag" else attrs
 
-    @lazy
+    @cached_property
     def wrapper_roles(self):
         """
         A mapping from binary operations to the corresponding
@@ -73,7 +72,15 @@ class Meta:
         """
         return {} if self.is_root else self.root_meta.wrapper_roles
 
-    @lazy
+    @cached_property
+    def sexpr_heads(self) -> Tuple[str, ...]:
+        """
+        The str heads of the S-expressions that create nodes of the class.
+        """
+        symbols = self.type._meta_sexpr_symbol_map()
+        return tuple(k for k in symbols if isinstance(k, str))
+
+    @cached_property
     def sexpr_symbol_map(self):
         """
         A mapping from symbols/strings/types to the corresponding S-Expression
@@ -190,6 +197,13 @@ class Meta:
         Init custom attributes.
         """
 
+        # Create coerce function for root nodes. It must exist before the S-Expr
+        # constructors, which bind to it.
+        if self.is_root:
+            self.coerce = self.coerce_function()
+        else:
+            self.coerce = self.root_meta.coerce
+
         # Construct sexpr symbol map from classmethod.
         sexpr_map = self.type._meta_sexpr_symbol_map()
         for k, v in sexpr_map.items():
@@ -197,12 +211,6 @@ class Meta:
                 self.sexpr_symbol_map[k] = v
             else:
                 log.debug(f"repeated S-Expr constructor: {k}")
-
-        # Create coerce function for root nodes
-        if self.is_root:
-            self.coerce = self.coerce_function()
-        else:
-            self.coerce = self.root_meta.coerce
 
     def coerce_function(self):
         """

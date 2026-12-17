@@ -131,14 +131,15 @@ We can transform those fragments into Python code using a transformer.
 
 .. code-block:: python
 
-    from lark import InlineTransformer
+    from lark import Transformer, v_args
     from ox.target.python import py, S
 
     ptr = py.ptr
     tape = py.tape
 
 
-    class Transformer(InlineTransformer):
+    @v_args(inline=True)
+    class BrainfuckTransformer(Transformer):
         def change(self, by):
             by = by.count('+') - by.count('-')
             if by > 0:
@@ -175,7 +176,7 @@ We can transform those fragments into Python code using a transformer.
 
     def parse(st):
         tree = parser(st)
-        return Transformer().transform(tree)
+        return BrainfuckTransformer().transform(tree)
 
 
 Now we can test parsing some very simple code,
@@ -209,7 +210,7 @@ while tape[ptr]:
     ptr -= 1
 <BLANKLINE>
 
-# TODO: discuss!
+.. TODO: discuss!
 
 Finally, the ``program()`` function wraps it all: it creates the necessary
 import statements, the code to initialize the tape and appends the instructions
@@ -240,8 +241,7 @@ from getch import getche as getchar
 def main():
     tape = [0] * 30000
     ptr = 0
-<BLANKLINE>
-if False:
+if __name__ == '__main__':
     main()
     x = 42
     del x
@@ -251,13 +251,7 @@ if False:
 Parsing
 -------
 
-With this, we can build our parser:
-
-.. code-block:: python
-
-    ...
-
-After putting all this together, we feed our simple example to the parser:
+Now we feed our simple example to the ``parse`` function defined above:
 
 >>> print(parse('++>+<[->+<]> 2 plus 1 is 3').source())
 tape[ptr] = (tape[ptr] + 2) % 256
@@ -269,13 +263,12 @@ while tape[ptr]:
     ptr += 1
     tape[ptr] = (tape[ptr] + 1) % 256
     ptr -= 1
-<BLANKLINE>
 ptr += 1
 
 That looks nice :)
 
 In order to really test our parser, we can feed a complicated Brainfuck code
-such as the Rot13 encoder from the Wikipedia example:
+such as the Rot13 encoder from the Wikipedia_ example::
 
     -,+[                         Read first character and start outer character reading loop
         -[                       Skip forward if character is 0

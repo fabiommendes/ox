@@ -1,176 +1,355 @@
 // Adapted from: https://docs.python.org/3/reference/grammar.html
 // Erez Shinan ported Python grammar to Lark
 // Fabio Mendes modified and adapted it to ox
+//
+// Python 3.14 syntax, for lark 1.x with parser="lalr".
+//
+// Usage: Lark(text, parser="lalr", postlex=PythonIndenter()), where
+// PythonIndenter comes from lark.indenter. The source must end with a newline.
+// Optional parts written as [x] appear as None in the tree when absent
+// (maybe_placeholders=True, the lark 1.x default). `x?` leaves nothing behind.
+//
+// Extension: `$name` is a template placeholder. It is accepted wherever an
+// expression or a name is accepted, and has its own `placeholder` node.
+//
+// Soft keywords: `match`, `case` and `type` are ordinary names, and `_` is
+// a name outside patterns. The lexer turns them into keywords only when the
+// context asks for it (see _MATCH, _CASE, _TYPE and "_" below).
+//
+// Known limitations (the grammar rejects valid Python):
+//  - Strings are opaque tokens. A f-string or t-string that reuses its own
+//    quote inside a replacement field (allowed since 3.12) does not lex.
+//  - The lexer takes `match` and `case` as keywords by looking at the rest of
+//    their line, so a header that spans lines must have its first line end in a
+//    comma or an opening bracket after a space (`case (`, `match (a,`). The
+//    first line of `case Point(x=1,\n y=2):` is fine, but `case 1 | 2 |\n` is
+//    not valid Python anyway. A line `case(f({1: 2}))`, a `match` line ending in
+//    a colon, or a line `match (` that is really an expression is misread
+//    as a header.
+//
+// Known over-acceptance (the grammar accepts invalid Python; the later
+// transformer or compile step must reject it, as ox.target.python.parser does):
+//  - Targets are not checked: `1 = x`, `f() += 1`, `for x + 1 in y`, `del 1`.
+//  - Argument and parameter order: `f(a=1, b)`, `f(**k, *a)`, `def f(a=1, b)`.
+//  - A keyword glued to an operand is split: `a inb` reads as `a in b`.
+//  - `except` and `except*` clauses may be mixed in one `try`;
+//    `except A, B as e` is accepted although PEP 758 requires parentheses.
+//  - `x as y` is accepted inside any parenthesized tuple or group, to support
+//    `with (a as b, c as d):`. Outside a `with` item it is invalid.
+//  - Leading indentation on the first line, `return`/`yield` outside functions,
+//    `await` outside async functions, `*a` as a lone `for` target.
 
 
 //// STATEMENTS ////////////////////////////////////////////////////////////////
 
-?start  : _NEWLINE* stmt (_NEWLINE | stmt)*
+?start  : _NEWLINE* _stmt*
 
-?stmt   : simple
-        | "if" test ":" suite ("elif" test ":" suite)* ["else" ":" suite]
-        | "while" test ":" suite ["else" ":" suite]
-        | "try" ":" suite except+ ["else" ":" suite] ["finally" ":" suite]
-        | "try" ":" suite "finally" ":" suite
-        | decorators "class" NAME ["(" [args] ")"] ":" suite
-        | ASYNC? "for" exprs "in" tests ":" suite ["else" ":" suite]
-        | ASYNC? "with" with_item ("," with_item)*  ":" suite
-	    | decorators ASYNC? "def" NAME "(" parameters? ")" ["->" test] ":" suite
+_stmt   : _simple | compound
 
-?suite  : simple
-        | _NEWLINE _INDENT stmt+ _DEDENT
+_simple : small (";" small)* ";"? _NEWLINE
 
-?simple : small (";" small)* [";"] _NEWLINE
+suite   : _simple
+        | _NEWLINE _INDENT _stmt+ _DEDENT
 
-?small  : atom ":" test                      -> type_decl
-		| test INPLACE expr                  -> inplace
-		| test [":" test] "=" expr           -> assign
-		| star_tests "=" expr ("=" expr)+    -> multi_assign
-		| star_tests 					     -> expr_stmt  // check there are no star exprs!
-        | "del" exprs                        -> del_stmt
-        | "pass"                             -> pass_stmt
-        | "break"                            -> break_stmt
-        | "continue"                         -> continue_stmt
-        | "return" [tests]                   -> return_stmt
-        | yield                              -> yield_stmt
-        | "raise" [test ["from" test]]       -> raise_stmt
-        | "import" qname_as ("," qname_as)*  -> import_names
-        | "from" mod_name "import" imports   -> import_from
-        | "global" NAME ("," NAME)*          -> global_stmt
-        | "nonlocal" NAME ("," NAME)*        -> nonlocal_stmt
-        | "assert" test ["," test]           -> assert_stmt
+?compound : "if" named ":" suite ("elif" named ":" suite)* ["else" ":" suite]          -> if_stmt
+          | "while" named ":" suite ["else" ":" suite]                                 -> while_stmt
+          | "try" ":" suite except_clause+ ["else" ":" suite] ["finally" ":" suite]    -> try_stmt
+          | "try" ":" suite "finally" ":" suite                                        -> try_finally
+          | [decorators] "class" ident [type_params] ["(" [args] ")"] ":" suite        -> class_def
+          | [decorators] [ASYNC] "def" ident [type_params] "(" [parameters] ")" ["->" test] ":" suite  -> func_def
+          | [ASYNC] "for" exprs "in" star_tests ":" suite ["else" ":" suite]           -> for_stmt
+          | [ASYNC] "with" with_item ("," with_item)* ":" suite                        -> with_stmt
+          | _MATCH subject ":" _NEWLINE _INDENT case_block+ _DEDENT                  -> match_stmt
 
-?star_tests : (test|star) ("," (test|star))* [","]
-exprs       : STAR? chain ("," STAR? chain)* [","]
+?small  : atom ":" test ["=" expr]                   -> ann_assign
+        | test INPLACE expr                          -> inplace
+        | star_tests "=" expr                        -> assign
+        | star_tests "=" expr ("=" expr)+            -> multi_assign
+        | star_tests                                 -> expr_stmt
+        | "del" exprs                                -> del_stmt
+        | "pass"                                     -> pass_stmt
+        | "break"                                    -> break_stmt
+        | "continue"                                 -> continue_stmt
+        | "return" [star_tests]                      -> return_stmt
+        | yield                                      -> yield_stmt
+        | "raise" [test ["from" test]]               -> raise_stmt
+        | "import" qname_as ("," qname_as)*          -> import_names
+        | "from" mod_name "import" imports           -> import_from
+        | "global" ident ("," ident)*                -> global_stmt
+        | "nonlocal" ident ("," ident)*              -> nonlocal_stmt
+        | "assert" test ["," test]                   -> assert_stmt
+        | _TYPE ident [type_params] "=" test       -> type_alias
+
+// Target lists. Python allows unparenthesized tuples in all of these places,
+// so a trailing comma or a second element builds a `tuple` node.
+?star_tests : star_item
+            | tuple_of{star_item}
+?exprs      : target
+            | tuple_of{target}
+
+tuple_of{item} : item ("," item)+ ","?    -> tuple
+               | item ","                 -> tuple
+
+?star_item  : test | star
+?target     : chain | star
 star        : "*" chain
 
+// `except A, B:` (PEP 758) is only valid without `as`.
+except_clause : "except" [STAR] test ["as" ident] ":" suite
+              | "except" [STAR] tuple_of{test} ":" suite
+              | "except" ":" suite
 
-except      : "except" [test ["as" NAME]] ":" suite
-with_item   : test ["as" chain]
-decorator   : "@" QNAME ["(" [args] ")"] _NEWLINE
-decorators  : decorator*
+with_item   : test ["as" atom]
+decorator   : "@" named _NEWLINE
+decorators  : decorator+
 
-parameters  : paramvalue ("," paramvalue)* ["," [starparams | kwparams]]
+?subject    : named
+            | tuple_of{element}
+
+case_block  : _CASE patterns ["if" named] ":" suite
+
+// Function parameters. `/` ends the positional-only ones; `*` or `*args` starts
+// the keyword-only ones.
+parameters  : paramvalue ("," paramvalue)* ("," SLASH ("," paramvalue)*)? ("," (starparams | kwparams)?)?
             | starparams
             | kwparams
-starparams  : "*" typedparam? ("," paramvalue)* ["," kwparams]
-kwparams    : "**" typedparam
-?paramvalue : typedparam ["=" test]
-?typedparam : NAME [":" test]
+starparams  : "*" vararg ("," paramvalue)* ("," kwparams?)?
+            | "*" ("," paramvalue)+ ("," kwparams?)?
+kwparams    : "**" typedparam ","?
+paramvalue  : typedparam ["=" test]
+typedparam  : ident [":" test]
+vararg      : ident [":" (test | star)]
 
-argdefs : (vfpdef ["=" test] ("," vfpdef ["=" test])* ["," [ "*" [vfpdef] ("," vfpdef ["=" test])* ["," ["**" vfpdef [","]]] | "**" vfpdef [","]]]
-            | "*" [vfpdef] ("," vfpdef ["=" test])* ["," ["**" vfpdef [","]]]
-            | "**" vfpdef [","])
-vfpdef      : NAME
+// Lambda parameters cannot be annotated: `lambda x: ...` ends the list at ":".
+lambda_params   : lambda_param ("," lambda_param)* ("," SLASH ("," lambda_param)*)? ("," (lambda_star | lambda_kwparams)?)?
+                | lambda_star
+                | lambda_kwparams
+lambda_star     : "*" ident ("," lambda_param)* ("," lambda_kwparams?)?
+                | "*" ("," lambda_param)+ ("," lambda_kwparams?)?
+lambda_kwparams : "**" ident ","?
+lambda_param    : ident ["=" test]
+
+// PEP 695 and 696: type parameters, with bounds, constraints and defaults.
+type_params : "[" type_param ("," type_param)* ","? "]"
+?type_param : ident [":" test] ["=" test]            -> type_var
+            | "*" ident ["=" star_item]              -> type_var_tuple
+            | "**" ident ["=" test]                  -> param_spec
 
 // Import rules
-mod_name  : DOTS? QNAME
+mod_name  : [DOTS] qname
           | DOTS
-?imports  : "*"                            -> star_import
-          | "(" qnames_as ")"
-          | qnames_as
-name_as   : NAME ["as" NAME]               -> name_pair
-qname_as  : QNAME ["as" NAME]              -> qname_pair
-qnames_as : name_as ("," name_as)* [","]   -> dict
+?imports  : "*"                                      -> star_import
+          | "(" name_as ("," name_as)* ","? ")"      -> import_items
+          | import_items
+import_items : name_as ("," name_as)*
+name_as   : ident ["as" ident]                       -> name_pair
+qname_as  : qname ["as" ident]                       -> qname_pair
+qname     : ident ("." member)*
 
 
 //// EXPRESSIONS ///////////////////////////////////////////////////////////////
 
 ?expr    : yield
-         | tests
+         | star_tests
 
-?yield   : "yield" tests                 -> yield_expr
-	     | "yield" "from" test           -> yield_from
+?yield   : "yield" [star_tests]          -> yield_expr
+         | "yield" "from" test           -> yield_from
 
-?test    : noif ["if" noif "else" test]
-         | lambda
+// Assignment expression (walrus). Only valid where `named` is written.
+?named   : test
+         | ident ":=" test               -> walrus
 
-tests    : test ("," test)* [","]
+?test    : or_test
+         | or_test "if" or_test "else" test            -> ternary
+         | "lambda" [lambda_params] ":" test           -> lambda_expr
 
-lambda   : "lambda" [argdefs] ":" test   -> lambda_expr
+?or_test  : and_test
+          | and_test ("or" and_test)+                  -> or_test
+?and_test : not_test
+          | not_test ("and" not_test)+                 -> and_test
+?not_test : "not" not_test                             -> negate
+          | comparison
 
-?noif    : noshort (LOGICAL_OP noshort)* -> opchain
+// Operands and operators alternate: `a < b <= c` is comparison(a, <, b, <=, c).
+?comparison : chain
+            | chain (comp_op chain)+                   -> comparison
+!comp_op    : "<" | ">" | "==" | ">=" | "<=" | "!=" | "in" | "not" "in" | "is" | "is" "not"
 
-?noshort : "not" noshort                 -> negate
-         | chain (COMP_OP chain)*        -> opchain
+// Binary arithmetic and bitwise operators share one flat chain, with the
+// operators as tokens between the operands. The precedence is resolved later
+// (ox.algorithms.reduce_op_chain). `**` and unary operators are in the grammar.
+?chain   : factor
+         | factor (BINARY_OP factor)+                  -> opchain
 
-?chain   : factor (BINARY_OP factor)*    -> opchain
-
-?factor  : UNARY_OP factor
+?factor  : UNARY_OP factor                             -> unary
          | power
 
-?power   : "await" atom ["**" factor]    -> await
-         | atom ["**" factor]
+?power   : await_atom
+         | await_atom "**" factor                      -> power
 
-?atom    : "(" [test | yield] ")"        -> elem_or_empty
+?await_atom : "await" atom                             -> await
+            | atom
+
+?atom    : ident
+         | number
          | string+                       -> strings
-         | NAME                          -> name
-         | INT                           -> int
+         | "..."                         -> ellipsis
+         | "None"                        -> none
+         | "True"                        -> true
+         | "False"                       -> false
+         | atom "(" [args] ")"           -> funccall
+         | atom "[" index "]"            -> getitem
+         | atom "." member               -> getattr
+         | "(" ")"                       -> tuple
+         | "(" (yield | named | with_as) ")"            -> group
+         | "(" tuple_of{paren_element} ")"
+         | "(" generator ")"
+         | "[" _element_list? "]"         -> list
+         | "{" _element_list "}"          -> set
+         | "{" (pair ("," pair)* ","?)? "}"             -> dict
+         | "[" named comp+ "]"           -> list_comp
+         | "{" named comp+ "}"           -> set_comp
+         | "{" test ":" test comp+ "}"   -> dict_comp
+
+?number  : INT                           -> int
          | HEX                           -> hex
          | BIN                           -> bin
          | OCT                           -> oct
          | FLOAT                         -> float
          | COMPLEX                       -> complex
-         | "..."                         -> ellipsis
-         | "None"                        -> none
-         | "True"                        -> true
-         | "False"                       -> false
-         | atom "(" [args] ")"           -> funccall  // must validate args
-         | atom "[" index  "]"           -> getitem
-         | atom "." NAME                 -> getattr
-         | "[" [items ","?] "]"          -> list
-         | "{" items ","? "}"            -> set
-         | "{" [pairs] "}"               -> dict
-         | "[" test comp+ "]"            -> list_comp
-         | "{" test comp+ "}"            -> set_comp
-	     | "(" test comp+ ")"            -> generator
-         | "{" test ":" test comp+ "}"   -> dict_comp
-         | "(" STAR? test "," [items ","?] ")"  -> tuple
 
 string   : STRING                        -> string
          | LONG_STRING                   -> string
 
-?args    : arg ("," arg)*
-	     | test comp+                    -> generator
-arg      : test ["=" test]               -> arg
-	     | /\*\*?/ test                  -> splice
+// Names. A `$x` placeholder is valid wherever a name is.
+?ident   : name
+         | placeholder
+name     : NAME
+placeholder : PLACEHOLDER
+?member  : NAME | placeholder
 
-index    : slice ("," slice)* [","]
-?slice   : [test] ":" [test] [":" [test]]
-         | test
+with_as  : test "as" atom
+generator : named comp+
 
-items    : STAR? test ("," STAR? test)*
-pairs    : pair ("," pair)* ","?
-pair     : test ":" pair
-         | "**" chain
+?element        : named | star
+?paren_element  : element | with_as
+_element_list   : element ("," element)* ","?
 
-comp     : "for" exprs "in" noif ["if" rtest]
-acomp    : "async" "for" exprs "in" noif ["if" rtest]
-?rtest   : noif
-         | rlambda
-rlambda  : "lambda" [argdefs] ":" rtest  -> lambda_expr
+?pair    : test ":" test                 -> pair
+         | "**" chain                    -> dstar
+
+?index   : slice_item
+         | tuple_of{slice_item}
+?slice_item : named | splat | slice
+slice    : [test] ":" [test] [":" [test]]
+
+// Call arguments: positional ones are bare expressions.
+args     : arg ("," arg)* ","?
+         | generator
+?arg     : named
+         | ident "=" test                -> kwarg
+         | splat
+         | "**" test                     -> dsplat
+splat    : "*" test
+
+comp     : [ASYNC] "for" exprs "in" or_test ("if" or_test)*
+
+
+//// PATTERNS (match statement) ////////////////////////////////////////////////
+
+// Patterns use their own name, number and string rules (pat_*). The rules of
+// the expressions cannot be shared: LALR would merge the states that follow
+// them, and the lexer would then read `|`, `+` and `-` as arithmetic operators
+// inside patterns, or the other way around.
+?patterns     : pattern
+              | pattern_item "," (pattern_item ("," pattern_item)* ","?)?   -> sequence_pattern
+?pattern_item : pattern
+              | "*" pat_name                         -> star_pattern
+              | "*" "_"                              -> star_wildcard_pattern
+?pattern      : or_pattern
+              | or_pattern "as" pat_name             -> as_pattern
+?or_pattern   : closed_pattern
+              | closed_pattern ("|" closed_pattern)+ -> or_pattern
+?closed_pattern : literal_pattern
+                | pat_name                           -> capture_pattern
+                | "_"                                -> wildcard_pattern
+                | pat_name ("." NAME)+               -> value_pattern
+                | "(" pattern ")"                    -> group_pattern
+                | "[" (pattern_item ("," pattern_item)* ","?)? "]"      -> sequence_pattern
+                | "(" pattern_item "," (pattern_item ("," pattern_item)* ","?)? ")" -> sequence_pattern
+                | "(" ")"                            -> sequence_pattern
+                | "{" mapping_body? "}"              -> mapping_pattern
+                | pat_name ("." NAME)* "(" [class_args] ")" -> class_pattern
+
+?literal_pattern : signed_number
+                 | complex_pattern
+                 | pat_string+                       -> strings
+                 | "None"                            -> none
+                 | "True"                            -> true
+                 | "False"                           -> false
+!signed_number   : "-"? pat_number
+!complex_pattern : signed_number ("+" | "-") COMPLEX
+
+?pat_name     : NAME                                 -> name
+              | PLACEHOLDER                          -> placeholder
+?pat_number   : INT                                  -> int
+              | HEX                                  -> hex
+              | BIN                                  -> bin
+              | OCT                                  -> oct
+              | FLOAT                                -> float
+              | COMPLEX                              -> complex
+pat_string    : STRING                               -> string
+              | LONG_STRING                          -> string
+
+mapping_body  : mapping_item ("," mapping_item)* ("," mapping_rest)? ","?
+              | mapping_rest ","?
+mapping_item  : (literal_pattern | pat_name ("." NAME)+) ":" pattern
+mapping_rest  : "**" pat_name
+
+class_args    : pattern ("," pattern)* ("," keyword_pattern)* ","?
+              | keyword_pattern ("," keyword_pattern)* ","?
+keyword_pattern : pat_name "=" pattern
 
 
 //// TERMINALS /////////////////////////////////////////////////////////////////
 
-NAME        : /(?!\d)\w+/
-QNAME       : NAME ("." NAME)*
-STRING      : /[ubf]?r?("(?!"").*?(?<!\\)(\\\\)*?"|'(?!'').*?(?<!\\)(\\\\)*?')/i
-LONG_STRING : /[ubf]?r?(""".*?(?<!\\)(\\\\)*?"""|'''.*?(?<!\\)(\\\\)*?''')/is
-INT         : /0|[1-9]\d*/i
-HEX.2       : /0x[\da-f]*/i
-OCT.2       : /0o[0-7]*/i
-BIN.2       : /0b[0-1]*/i
-FLOAT.2     : /((\d+\.\d*|\.\d+)(e[-+]?\d+)?|\d+(e[-+]?\d+))/i
-COMPLEX.2   : /\d+j/i | FLOAT "j"i
-BINARY_OP   : /[-+\/*@%|&^]|\/\/|>>|<<|in|not[ \t\f]+in/
-COMP_OP     : /<|>|<=|>=|==|!=|is|is[ \t\t]+not/
+// Reserved words are excluded so that `if` or `class` cannot be used as names.
+NAME        : /(?!(?:False|None|True|and|as|assert|async|await|break|class|continue|def|del|elif|else|except|finally|for|from|global|if|import|in|is|lambda|nonlocal|not|or|pass|raise|return|try|while|with|yield)\b)[^\W\d]\w*/
+PLACEHOLDER : /\$(?!\d)\w+/
+
+// Soft keywords. The lookahead keeps `match(x)`, `case = 1` and `type(x)`
+// working as ordinary names. These beat NAME through their priority. A header
+// that continues on the next line is recognized by a line that ends in a comma
+// or an opening bracket after a space, as in `case (` or `match (a,`.
+_MATCH.2    : /match\b(?=[^\n#]*:[ \t]*(?:#[^\n]*)?(?:\r?\n|\Z)|[ \t]+(?![\s=+\/%@&^|<>!~.,;:)\]}#])[^\n#]*[,(\[{][ \t]*(?:#[^\n]*)?(?:\r?\n|\Z))/
+_CASE.2     : /case\b(?=[ \t]*[^\s=+\/%@&^|<>!~.,;:)\]}#][^\n]*:|[ \t]+(?![\s=+\/%@&^|<>!~.,;:)\]}#])[^\n#]*[,(\[{][ \t]*(?:#[^\n]*)?(?:\r?\n|\Z))/
+_TYPE.2   : /type(?=[ \t]+\$?[^\W\d]\w*[ \t]*[=\[])/
+
+// String prefixes: r, u, b, f, t and the valid two letter combinations, in any case.
+_PREFIX     : /(?:[rR][bBfFtT]?|[bBfFtT][rR]?|[uU])?/
+STRING.2      : _PREFIX ( /"[^"\\\n]*(?:\\[\s\S][^"\\\n]*)*"/ | /'[^'\\\n]*(?:\\[\s\S][^'\\\n]*)*'/ )
+LONG_STRING.3 : _PREFIX ( /"""(?:[^"\\]|\\[\s\S]|"(?!""))*"""/ | /'''(?:[^'\\]|\\[\s\S]|'(?!''))*'''/ )
+
+// Numbers accept `_` between digits.
+INT         : /0(?:_?0)*(?![1-9_])|[1-9](?:_?\d)*/
+HEX.2       : /0[xX](?:_?[\da-fA-F])+/
+OCT.2       : /0[oO](?:_?[0-7])+/
+BIN.2       : /0[bB](?:_?[01])+/
+_DIGITS     : /\d(?:_?\d)*/
+_EXPONENT   : /[eE][-+]?\d(?:_?\d)*/
+_POINT_FLOAT : _DIGITS "." _DIGITS? | "." _DIGITS
+FLOAT.2     : _POINT_FLOAT _EXPONENT? | _DIGITS _EXPONENT
+COMPLEX.3   : (FLOAT | _DIGITS) /[jJ]/
+
+// Operators. `*` must not take the first half of `**`, and the in-place
+// operators must win over the plain ones.
+BINARY_OP   : /\/\/|<<|>>|\*(?!\*)|[-+\/@%|&^]/
 UNARY_OP    : /[-+~]/
-LOGICAL_OP  : /or|and/
+INPLACE.2   : /(?:\*\*|\/\/|<<|>>|[-+*@\/%&|^])=/
 ASYNC       : "async"
-INPLACE     : /[-+*@\/%&|^]|<<|>>|\*\*|\/\// "="
 DOTS        : /\.+/
 STAR        : "*"
+SLASH       : "/"
 _COMMENT    : /#[^\n]*/
 _NEWLINE    : ( /\r?\n[\t ]*/ | _COMMENT )+
 

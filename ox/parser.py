@@ -1,8 +1,7 @@
 from functools import lru_cache
 from typing import TypeVar
 
-from lark import Lark, InlineTransformer
-from sidekick import fn
+from lark import Lark, Transformer, v_args
 
 from .grammar import load_grammar, source
 from .lexer import Lexer
@@ -14,7 +13,7 @@ LARK_GRAMMAR = load_grammar("lark-expansions")
 #
 # Parser types
 #
-class Parser(fn):
+class Parser:
     """
     Base class for Parser objects.
     """
@@ -22,7 +21,10 @@ class Parser(fn):
     # noinspection PyShadowingNames
     def __init__(self, parser, lexer=None):
         self._lexer = lexer
-        super().__init__(parser)
+        self._parser = parser
+
+    def __call__(self, *args, **kwargs):
+        return self._parser(*args, **kwargs)
 
     def lex(self, src):
         """
@@ -65,7 +67,7 @@ def parser(*args, **kwargs) -> Parser:
     options = extract_lark_options(kwargs)
     options.setdefault("parser", "lalr")
     lexer: Lexer = arg
-    rules, = args or (kwargs,)
+    (rules,) = args or (kwargs,)
     rule_map = {}
     grammar = "\n".join(["".join(grammar_rules(rules, rule_map)), lexer.grammar])
 
@@ -74,7 +76,7 @@ def parser(*args, **kwargs) -> Parser:
 
     if "transformer" not in options:
         ns = {name: staticmethod(func) for name, func in rule_map.items()}
-        transformer_cls = type("Transformer", (InlineTransformer,), ns)
+        transformer_cls = v_args(inline=True)(type("Transformer", (Transformer,), ns))
         options.setdefault("transformer", transformer_cls())
 
     options.setdefault("lexer_callbacks", lexer.lexer_callbacks)

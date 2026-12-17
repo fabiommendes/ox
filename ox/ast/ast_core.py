@@ -1,4 +1,4 @@
-from sidekick.tree import SExprBase
+from ..tree import SExprBase
 from .ast_base import AST, Leaf, Node
 
 __all__ = ["Expr", "ExprLeaf", "ExprNode", "Stmt", "StmtLeaf", "StmtNode"]
@@ -119,6 +119,9 @@ class ExprNode(Node, SExprBase, Expr):
         args = ", ".join(args)
         return f"{self.__class__.__name__}({args})"
 
+    def _repr_as_child(self):
+        return repr(self)
+
 
 class Stmt(AST):
     """
@@ -154,3 +157,4 @@ class StmtNode(Node, SExprBase, Stmt):
 
     __eq__ = SExprBase.__eq__
     __repr__ = ExprNode.__repr__
+    _repr_as_child = ExprNode._repr_as_child

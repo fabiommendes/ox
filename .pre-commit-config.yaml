@@ -1,10 +1,6 @@
 repos:
--   repo: https://github.com/ambv/black
-    rev: stable
+-   repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.7
     hooks:
-    - id: black
-      language_version: python3
--   repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v1.2.3
-    hooks:
-    - id: flake8
+    - id: ruff-check
+    - id: ruff-format

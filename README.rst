@@ -9,16 +9,16 @@
 .. image:: https://img.shields.io/pypi/v/ox-parser
    :alt: PyPI
 
-Ox is simple "compiler of compilers" framework based on the excellent Lark
+Ox is simple "compiler of compilers" framework based on the excellent Lark_
 library.
 
-.. _Lark:: http://github.com/lark-parser/lark
+.. _Lark: https://github.com/lark-parser/lark
 
 
 Why Ox?
 =======
 
-Python have a few good libraries for creating parsers (like PLY, Lark, PyParsing, etc)
+Python have a few good libraries for creating parsers (PLY, Lark, PyParsing, etc)
 using various different algorithms and approaches. Ox uses Lark internally and
 leverage its builtin capabilities for handling different parsing algorithms, automatic
 creation and shaping of parsing trees and a convenient EBNF syntax to describe grammars.
@@ -79,16 +79,16 @@ Ox can be installed using pip::
 
     $ python3 -m pip install ox-parser --user
 
-It only works on Python 3.6+.
+It only works on Python 3.14+.
 
 
 Usage
 =====
 
-We show how to build a simple calculator using Ox. The following examples
-explicitly separate parsing into separate steps of lexical, syntactic and semantic
+The following section shows how to build a simple calculator using Ox. We explicitly separate 
+parsing into separate steps of lexical, syntactic and semantic
 analysis and code generation. Compilers for complex languages usually blur of those
-lines a little bit, and Ox has some support for that.
+lines a little bit, and Ox has only minimal support for that.
 
 Lexer
 -----
@@ -119,7 +119,7 @@ returns a sequence of tokens:
  
 >>> tokens = lexer('21 + 21')
 >>> list(tokens)
-[Token(NUMBER, 21.0), Token(PLUS, '+'), Token(NUMBER, 21.0)]
+[Token('NUMBER', 21.0), Token('PLUS', '+'), Token('NUMBER', 21.0)]
 
 We can easily retrieve the value or the type for each token on the list:
 
@@ -191,8 +191,10 @@ Bellow is a very straightforward expression evaluator:
             func = operations[head]
             args = (eval_ast(x, env) for x in tail)
             return func(*args)
+
         elif isinstance(node, str):
             return env[node]
+        
         else:
             return node
 
@@ -206,6 +208,8 @@ functions in order to accept string inputs.
 
     def eval_expr(src, **kwargs):
         return eval_ast(parser(src), env=kwargs)
+
+
 >>> eval_expr('2 + x * 20', x=2.0)
 42.0
 
@@ -252,8 +256,10 @@ interpreter.
             func = operations[head]
             args = (compile_expression(x) for x in tail)
             return func(*args)
+        
         elif isinstance(node, str):
             return py[node]
+        
         else:
             return py(node)
 
@@ -280,8 +286,18 @@ py['x + y + 1']
 
 The resulting value is always a wrapped AST node that replicates the operation
 performed to it. It accepts almost all Python operators, attribute access,
-function calling, and indexing. It fails with most named binary operators like "and",
-"or", "is" and "is not".
+function calling, and indexing. 
+
+**Attention!** Due to technical limitations, it fails 
+with all named binary operators like "and", "or", "is" and "is not". Those operators
+can be defined in a more ackawrd way using the following syntax:
+
+>>> py('is', py.x, py.y)
+py['x is y']
+
+This is, in fact, just an example of the S-expression notation explained in 
+the section bellow.
+
 
 S-Expression notation
 .....................
@@ -318,7 +334,7 @@ A function node is declared as a `def`` S-Expression with 3 arguments: the name
 the list of arguments, and the body as a list of statements.
 
 >>> py('def', py.func, [py.x], [py('return', (2 * py.x) + 1)])
-py['def func(x):',
+py['def func(x):\n'
    '    return 2 * x + 1']
 
 It accepts more complicated declarations with keyword arguments, type annotations,
@@ -329,8 +345,8 @@ try figuring out how those advanced features work.
 Extracting trees from py objects
 ................................
 
-The ``py`` object provides a powerful mechanism to generate syntax trees, but it has a serious
-limitation: the wrapped AST cannot have any method since calling methods
+The ``py`` object provides a convenient mechanism to generate syntax trees, but it has a serious
+limitation: the wrapped objects cannot have any method since calling methods
 and accessing attributes simply create new and more complex nodes.
 
 >>> (py.x + py.y).source()
@@ -375,8 +391,10 @@ Atom(42)
 Constant propagation is a subtle topic and is heavily dependent on typing information
 about each expression. For instance, we cannot simplify ``x + 40 + 2`` to ``x + 42``
 unless we know that x is an integer or some other compatible numeric type. Python
-is very dynamic and any class can override operators do do any funny stuff
-they like, including violating basic laws of arithmetic.
+is very dynamic and any class can override operators to do any funny stuff
+they like, including violating basic laws of arithmetic. However, ``40 + 2 + x`` can be safely 
+converted to ``42 + x``, since by Python's own rules, it is equivalent to ``((40 + 2) + x)`` 
+and the first binary operation can be safely simplified to ``42``.
 
 
 Wrapping up
@@ -409,7 +427,7 @@ def calc(x):
 
 We can make it available into our own Python code running it with eval():
 
->> ns = {}
+>>> ns = {}
 >>> exec(compile_expr('40 + 2 + x'), ns)
 >>> expr = ns['calc']
 >>> expr(x=1)
@@ -421,5 +439,6 @@ What about the name?
 
 Ox was initially based on PLY, which is is a Pythonic implementation/interpretation
 of Yacc. The most widespread Yacc implementation is of course GNU Bison. We
-decided to keep the bovine theme alive and used Ox. The correct pronunciation
-(if we can impose such a thing) is in Portuguese: [ɔ-ʃis] (Portuguese speakers will say *ó-xis*).
+decided to keep the bovine theme alive and used Ox. The name is an English word, but the 
+correct pronunciation (if we can impose such a thing) is in Portuguese: [ɔ-ʃis] 
+(Portuguese speakers will say *ó-xis*).

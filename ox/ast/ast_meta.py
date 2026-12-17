@@ -1,10 +1,17 @@
+from annotationlib import (
+    Format,
+    call_annotate_function,
+    get_annotate_from_class_namespace,
+    get_annotations,
+)
 from types import SimpleNamespace
 from typing import Type
 
-from sidekick import Node, Leaf
+from ..tree import Node, Leaf
 from .ast_meta_mixin import HasMetaMixin
 from .children import make_children_class
 from .meta_attr import is_ast_type
+from .utils import AttrProperty
 from ..logging import log
 
 
@@ -36,8 +43,7 @@ class ASTMeta(type):
         cls.tag = tag_descriptor(cls)
         cls._meta_finalize()
         log.info(
-            f"Class created: {cls._meta.fullname}, root: "
-            f"{cls._meta.root_meta.fullname}"
+            f"Class created: {cls._meta.fullname}, root: {cls._meta.root_meta.fullname}"
         )
 
     def _make_init_method(cls):
@@ -56,6 +62,33 @@ class ASTMeta(type):
 #
 # Auxiliary functions
 #
+def namespace_annotations(ns) -> dict | None:
+    """
+    Return the annotations declared in a class namespace, or None if there are
+    none.
+
+    A class under construction stores a function that computes its annotations
+    (PEP 649). Names that cannot be resolved yet are kept as forward references,
+    which are never AST types.
+    """
+    if "__annotations__" in ns:
+        return ns["__annotations__"]
+    annotate = get_annotate_from_class_namespace(ns)
+    if annotate is None:
+        return None
+    return call_annotate_function(annotate, Format.FORWARDREF)
+
+
+def class_annotations(cls) -> dict | None:
+    """
+    Return the annotations declared in the body of an existing class, or None
+    if it declares none. Annotations of base classes are not included.
+    """
+    if "__annotations__" in cls.__dict__:
+        return cls.__dict__["__annotations__"]
+    return get_annotations(cls, format=Format.FORWARDREF) or None
+
+
 def set_class_slots(bases, ns):
     slots = ns.pop("__slots__", ...)
 
@@ -70,10 +103,10 @@ def set_class_slots(bases, ns):
         return
 
     # Compute required slots from annotations
-    annotations = ns.get("__annotations__", None)
+    annotations = namespace_annotations(ns)
     if annotations is None:
         for base in bases:
-            annotations = base.__dict__.get("__annotations__", None)
+            annotations = class_annotations(base)
             if annotations is not None:
                 break
         else:
@@ -112,7 +145,20 @@ def make_node_init_method(cls):
     """
     meta = cls._meta
     fn = _sexpr_init_method if meta.has_tag_field else _node_init_method
-    return fn(meta.children_fields, meta.attr_fields, {})
+    return fn(meta.children_fields, meta.attr_fields, attr_defaults(cls))
+
+
+def attr_defaults(cls) -> dict:
+    """
+    Default values of the attribute fields of a node class, declared with
+    ``attr_property(name, default)``.
+    """
+    defaults = {}
+    for field in cls._meta.attr_fields:
+        prop = getattr(cls, field, None)
+        if isinstance(prop, AttrProperty) and prop.has_default:
+            defaults[prop.attr_name] = prop.default
+    return defaults
 
 
 def _sexpr_init_method(children, attrs, defaults):
@@ -127,9 +173,7 @@ def _sexpr_init_method(children, attrs, defaults):
 
 def _node_init_method(children, attrs, defaults):
     n_children = len(children)
-    n_attrs = len(attrs)
-    n_args_max = n_children + n_attrs
-    n_args_min = n_args_max - len(defaults)
+    n_args_max = n_children + len(attrs)
 
     # TODO: init method should be created by dynamic code evaluation like
     # namedtuples. This is somewhat fragile, but it can significantly boost
@@ -137,8 +181,8 @@ def _node_init_method(children, attrs, defaults):
     def node_init(self, *args, parent=None, **kwargs):
         if len(args) > n_args_max:
             raise TypeError(f"expected at most {n_args_max} positional arguments.")
-        elif len(args) < n_args_min:
-            raise TypeError(f"expected at least {n_args_min} positional arguments.")
+        elif len(args) < n_children:
+            raise TypeError(f"expected at least {n_children} positional arguments.")
 
         self._children = self._children_class(self)
         self._parent = parent
@@ -156,6 +200,11 @@ def _node_init_method(children, attrs, defaults):
         attrs_iter = iter(attrs)
         for attr, value in zip(attrs_iter, args_iter):
             kwargs[attr] = value
+        for attr in attrs:
+            if attr not in kwargs:
+                if attr not in defaults:
+                    raise TypeError(f"missing required attribute: {attr!r}")
+                kwargs[attr] = defaults[attr]
         self._attrs = kwargs
 
     return node_init

@@ -36,7 +36,3 @@ def lexer_interact(lexer):
             print(list(lexer(expr)))
         else:
             break
-
-
-def main():
-    raise SystemExit("Cli is not yet implemented")

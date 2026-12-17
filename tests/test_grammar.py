@@ -2,7 +2,7 @@ import pytest
 from lark import Lark
 
 from ox.ast import Tree, Token
-from sidekick.tree import Transform, TransformArgs
+from ox.tree import Transform, TransformArgs
 
 
 class TestGrammar:
